@@ -135,3 +135,11 @@ Memory in the re-run: sampled private memory, peak 71.9 MiB.
 
 - `PushThisFolder` goes through the normal automatic publish path, as a revision, not a `build_push` record.
 - The 3-day / 256 MiB-per-hour re-check values are my choice; they bound the cost while limiting how long an invisible same-mtime corruption survives.
+## Re-review fixes (F-1 rest, RR-1, RR-2)
+
+- F-1 rest (a): `SliceService::repair_step` runs before every publish step. Every 10 minutes it walks the publisher's own objects (saved position, stops when the hour's re-check budget is spent) through the normal check, so aged or unknown objects are hashed and a bad one is re-uploaded, also when there is nothing to publish.
+- F-1 rest (b): the peer's existing apply report is the signal (no record format change). A peer whose apply hit a hash mismatch reports `Failed` for the package. The publisher distrusts and re-hashes that package's objects once per reported state and re-uploads a bad one, ahead of the sweep. A `Failed` report for another reason costs one package re-hash. The pass note reads "repaired N shared files".
+- RR-1: a remembered stamp later than now (+60 s) is dropped on load and not trusted at probe time.
+- RR-2: a settings-source file that exists but cannot be read or parsed counts as a pending choice (hold kept, choice shown again; resolving it works). The file was already written atomically. A file that is simply missing still means "no choice pending" (nothing marks it as expected); noted as a limit.
+- Tests (all in `review_fixes`): `a_damaged_object_is_repaired_with_nothing_new_to_publish_and_the_peer_converges`, `a_peer_that_cannot_verify_an_object_gets_it_repaired_by_the_publisher`, `a_future_stamp_in_the_remembered_checks_is_not_believed`, `an_unreadable_settings_source_file_keeps_the_hold`.
+- Interface changes: none to existing types. New `wow_sync_adapters::provider::{distrust_object, reverify_exhausted}` and `wow_sync_core::plan::publish_objects_where`. The app can show `SyncReport.publish_note` "repaired N shared files" as a "repairing shared files" status; there is no separate status field.

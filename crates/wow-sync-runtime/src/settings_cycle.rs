@@ -964,12 +964,22 @@ fn source_name(group: &GroupId) -> String {
     format!("settings-source-{group}.json")
 }
 
+/// A file that is there but cannot be read or understood keeps the hold: the choice is asked
+/// again instead of the settings of the new folder being released (RR-2).
 pub fn load_source(state: &LocalState, group: &GroupId) -> Option<SourceState> {
-    state
-        .read(&source_name(group), LOCAL_LIMIT as u64)
-        .ok()
-        .flatten()
-        .and_then(|b| serde_json::from_slice(&b).ok())
+    match state.read(&source_name(group), LOCAL_LIMIT as u64) {
+        Ok(None) => None,
+        Ok(Some(b)) => Some(serde_json::from_slice(&b).unwrap_or_else(|_| unreadable_source())),
+        Err(_) => Some(unreadable_source()),
+    }
+}
+
+fn unreadable_source() -> SourceState {
+    SourceState {
+        since_unix_ms: 0,
+        folder: String::new(),
+        push_once: None,
+    }
 }
 
 pub fn save_source(state: &LocalState, group: &GroupId, s: &SourceState) -> Result<(), FsError> {

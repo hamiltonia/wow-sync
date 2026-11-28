@@ -502,6 +502,16 @@ struct World {
     names: BTreeMap<ComputerId, String>,
 }
 
+/// What the idle repair of the shared objects remembers between passes.
+#[derive(Default)]
+struct RepairState {
+    handled: BTreeSet<(String, u64)>,
+    last_sweep_ms: u64,
+    cursor: usize,
+}
+
+const SWEEP_EVERY_MS: u64 = 10 * 60 * 1000;
+
 pub struct SliceService {
     cfg: ServiceConfig,
     activity: Box<dyn ActivitySource>,
@@ -546,6 +556,7 @@ pub struct SliceService {
     reuse_scan: std::sync::atomic::AtomicBool,
     /// The provider's remembered object checks were read from the state folder.
     verified_loaded: bool,
+    repair: RepairState,
 }
 
 fn file_obs(r: FileRead) -> FileObs {
@@ -608,6 +619,7 @@ impl SliceService {
             last_scan: Default::default(),
             reuse_scan: Default::default(),
             verified_loaded: false,
+            repair: RepairState::default(),
         })
     }
 
@@ -3932,6 +3944,14 @@ impl SliceService {
                     wow_sync_adapters::provider::load_verified(provider.path(), &verified_file);
                     self.verified_loaded = true;
                 }
+                Self::repair_step(
+                    &mut self.repair,
+                    &provider,
+                    &w,
+                    journals_remaining,
+                    &mut fx,
+                    &mut report,
+                );
                 Self::publish_step(
                     &self.cfg,
                     &self.state,
@@ -4163,6 +4183,91 @@ impl SliceService {
             !behaviour.merged_removals(&plane.ledger, k).live.is_empty()
         }));
         (ops, next_seq, recorded)
+    }
+
+    /// Repairs damaged shared objects without a publish: objects of packages a peer reported as
+    /// failing to verify at once, and a bounded rolling re-check of the rest on a timer (F-1).
+    fn repair_step<E: wow_sync_core::exec::PublishEffects>(
+        rs: &mut RepairState,
+        provider: &ProviderRoot,
+        w: &World,
+        journals_remaining: bool,
+        fx: &mut E,
+        report: &mut SyncReport,
+    ) {
+        use wow_sync_core::exec::ObjectCheck;
+        if journals_remaining || w.standing != OwnStanding::Active {
+            return;
+        }
+        let group_id = &w.group.group_id;
+        let me = &w.computer.computer_id;
+        let publishable = inventory_without(&w.inventory, &w.withheld);
+        let mut suspects: BTreeSet<FolderKey> = BTreeSet::new();
+        if rs.handled.len() > 4096 {
+            rs.handled.clear();
+        }
+        for m in w.views.iter().filter(|m| m.computer != *me) {
+            let MemberLatest::Valid { state, .. } = &m.latest else {
+                continue;
+            };
+            if state.computer_id != m.computer
+                || !rs.handled.insert((m.computer.to_string(), state.seq))
+            {
+                continue;
+            }
+            suspects.extend(
+                state
+                    .apply_report
+                    .iter()
+                    .flat_map(|r| &r.results)
+                    .filter(|r| r.result == wow_sync_core::records::ReportKind::Failed)
+                    .map(|r| r.package.clone()),
+            );
+        }
+        let mut fixed = 0u32;
+        let mut fix = |o: &wow_sync_core::plan::ObjectRef, fx: &mut E| -> bool {
+            match fx.check_published(o) {
+                Ok(ObjectCheck::VerifiedOk) => {}
+                Ok(_) => fixed += u32::from(fx.put_object(o).is_ok()),
+                Err(e) if e.kind == wow_sync_core::exec::EffectErrorKind::Yielded => return false,
+                Err(_) => {}
+            }
+            true
+        };
+        if !suspects.is_empty() {
+            for o in wow_sync_core::plan::publish_objects_where(&publishable, group_id, |f| {
+                suspects.contains(&f.key)
+            }) {
+                wow_sync_adapters::provider::distrust_object(provider.path(), &o.rel);
+                if !fix(&o, fx) {
+                    return;
+                }
+            }
+        }
+        let now = now_unix_ms() as u64;
+        if now.saturating_sub(rs.last_sweep_ms) >= SWEEP_EVERY_MS {
+            let mut done = true;
+            for (i, o) in wow_sync_core::plan::publish_objects(&publishable, group_id)
+                .enumerate()
+                .skip(rs.cursor)
+            {
+                if wow_sync_adapters::provider::reverify_exhausted() {
+                    rs.cursor = i;
+                    done = false;
+                    break;
+                }
+                if !fix(&o, fx) {
+                    return;
+                }
+            }
+            if done {
+                rs.cursor = 0;
+            }
+            rs.last_sweep_ms = now;
+        }
+        if fixed > 0 {
+            report.publish_note = Some(format!("repaired {fixed} shared files"));
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

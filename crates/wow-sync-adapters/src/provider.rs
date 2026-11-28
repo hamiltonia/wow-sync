@@ -51,6 +51,22 @@ const REVERIFY_WINDOW_MS: u64 = 3600 * 1000;
 const REVERIFY_BYTES_PER_WINDOW: u64 = 256 * 1024 * 1024;
 static REVERIFY_WINDOW: std::sync::Mutex<(u64, u64)> = std::sync::Mutex::new((0, 0));
 const VERIFIED_FILE_MAGIC: &str = "wowsync-verified-v1";
+const FUTURE_SLACK_MS: u64 = 60_000;
+
+/// Forgets what is remembered of one object so the next probe hashes it in full. Used when a
+/// peer reports that its copy did not verify.
+pub fn distrust_object(root: &Path, rel: &str) {
+    let mut m = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+    if m.remove(&(root.to_path_buf(), rel.to_string())).is_some() {
+        VERIFIED_DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// True once this hour's budget for hashing remembered objects again is spent.
+pub fn reverify_exhausted() -> bool {
+    let w = REVERIFY_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+    now_ms().saturating_sub(w.0) <= REVERIFY_WINDOW_MS && w.1 >= REVERIFY_BYTES_PER_WINDOW
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -118,6 +134,10 @@ pub fn load_verified(root: &Path, file: &Path) {
         let (Ok(size), Ok(mtime_ns), Ok(verified_ms)) = (a.parse(), b.parse(), c.parse()) else {
             continue;
         };
+        // A stamp from the future is not believed: the object is hashed again.
+        if verified_ms > now_ms() + FUTURE_SLACK_MS {
+            continue;
+        }
         m.entry((root.to_path_buf(), rel.to_string()))
             .or_insert(Seen {
                 size,
@@ -129,7 +149,7 @@ pub fn load_verified(root: &Path, file: &Path) {
 
 /// Saves what is known of `root` when it changed since the last save. Best effort.
 pub fn save_verified(root: &Path, file: &Path) -> bool {
-    if !VERIFIED_DIRTY.swap(false, std::sync::atomic::Ordering::Relaxed) {
+    if !VERIFIED_DIRTY.swap(false, std::sync::atomic::Ordering::Relaxed) && file.exists() {
         return false;
     }
     let mut out = format!("{VERIFIED_FILE_MAGIC}\t{}\n", root.display());
@@ -366,11 +386,13 @@ impl ProviderRoot {
             .copied();
         // Trusted only while this machine still holds a recent hash of exactly this length and
         // mtime; anything else is hashed in full before it is believed.
+        let now = now_ms();
+        // A stamp from the future is unknown, not recent (a clock that ran ahead, a damaged file).
         let trusted = seen.is_some_and(|s| {
             s.size == size
                 && s.mtime_ns == meta.mtime_ns
-                && (now_ms().saturating_sub(s.verified_ms) < REVERIFY_AFTER_MS
-                    || !reverify_budget(size))
+                && s.verified_ms <= now + FUTURE_SLACK_MS
+                && (now.saturating_sub(s.verified_ms) < REVERIFY_AFTER_MS || !reverify_budget(size))
         });
         if trusted {
             return Ok(ObjectProbe::Ok);
