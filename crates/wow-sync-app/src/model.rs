@@ -194,6 +194,9 @@ pub fn headline(w: &World) -> Head {
                 },
                 Tone::Working,
             ),
+            Headline::Waiting if pass_running(w) && waiting_sentence(w) == "Waiting" => {
+                ("Syncing…".to_string(), Tone::Working)
+            }
             Headline::Waiting => (waiting_sentence(w), Tone::Waiting),
             Headline::NeedsHelp => ("An update needs your help".to_string(), Tone::Help),
             Headline::Error => ("Can't read the shared folder".to_string(), Tone::Error),
@@ -1457,25 +1460,72 @@ pub fn tray_rgba(shape: TrayShape) -> Vec<u8> {
 // ---------------------------------------------------------------------------------------------
 // Misc wording
 
+/// Whether a sync pass is running or being stopped. The headline, the tray and the buttons never
+/// say "Waiting" or offer "Sync now" while this is true.
+pub fn pass_running(w: &World) -> bool {
+    matches!(w.busy, Some(Busy::Syncing { .. }))
+}
+
 pub fn sheet_quit_text(w: &World) -> Option<String> {
-    if matches!(w.busy, Some(Busy::Syncing { .. })) {
-        Some(
-            "WoW Sync is applying changes right now. Quitting waits for the current step to finish safely."
-                .into(),
-        )
-    } else {
-        None
+    (pass_running(w) || w.busy == Some(Busy::Pausing)).then(|| quit_wait_text(w))
+}
+
+/// What the Quit sheet says while the app waits for a safe point: the step it is finishing, with
+/// the progress it already shows.
+pub fn quit_wait_text(w: &World) -> String {
+    let step = w
+        .progress
+        .as_ref()
+        .filter(|p| !p.text.is_empty())
+        .map(|p| p.text.clone());
+    match step {
+        Some(s) => format!("Finishing: {s}. WoW Sync will close when it's safe."),
+        None => "Finishing the current step. WoW Sync will close when it's safe.".into(),
     }
 }
 
-/// The Quit sheet text for a Quit request. Setup draws no sheets, so a Quit during setup
-/// never opens one: it goes straight to quit-when-safe, and the app exits once any write
-/// step in progress has finished.
-pub fn quit_sheet_for(w: &World, setup_mode: bool) -> Option<String> {
-    if setup_mode {
-        None
-    } else {
-        sheet_quit_text(w)
+/// The Quit sheet text for a Quit request, or `None` when the app can exit at once. A step that
+/// is running (a sync pass, or a setup step that writes) is always explained, in the main view
+/// and in setup alike.
+pub fn quit_sheet_for(w: &World, setup_working: bool) -> Option<String> {
+    sheet_quit_text(w).or_else(|| {
+        setup_working
+            .then(|| "Finishing the setup step. WoW Sync will close when it's safe.".to_string())
+    })
+}
+
+/// The tray menu's text and enabled state. The items keep their ids; only these change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayLabels {
+    pub head: String,
+    pub sync: String,
+    pub sync_on: bool,
+    pub pause: String,
+    pub pause_on: bool,
+    pub needs: String,
+    pub needs_on: bool,
+}
+
+pub fn tray_labels(w: &World) -> TrayLabels {
+    let running = pass_running(w);
+    let n = need_items(w).len();
+    TrayLabels {
+        head: headline(w).text,
+        sync: if running { "Syncing…" } else { "Sync now" }.into(),
+        sync_on: w.enrolled && !w.is_paused() && w.busy.is_none(),
+        pause: if w.is_paused() {
+            "Resume syncing"
+        } else {
+            "Pause syncing"
+        }
+        .into(),
+        pause_on: w.enrolled,
+        needs: if n > 0 {
+            format!("Needs attention ({n})…")
+        } else {
+            "Nothing needs attention".into()
+        },
+        needs_on: n > 0,
     }
 }
 
@@ -2107,16 +2157,68 @@ mod tests {
     #[test]
     fn quit_sheet_only_while_applying() {
         let mut w = enrolled();
+        assert!(quit_sheet_for(&w, false).is_none());
         w.busy = Some(Busy::Syncing { done: 0, total: 0 });
         assert!(sheet_quit_text(&w).is_some());
         assert!(quit_sheet_for(&w, false).is_some());
     }
 
     #[test]
-    fn a_quit_during_setup_never_opens_a_sheet_that_setup_cannot_draw() {
+    fn a_quit_in_setup_or_while_syncing_always_explains_itself() {
         let mut w = enrolled();
         w.busy = Some(Busy::Syncing { done: 0, total: 0 });
-        assert!(quit_sheet_for(&w, true).is_none());
+        assert!(quit_sheet_for(&w, true).is_some());
+        let idle = enrolled();
+        assert!(quit_sheet_for(&idle, true).is_some());
+        assert!(quit_sheet_for(&idle, false).is_none());
+    }
+
+    #[test]
+    fn a_quit_during_setup_never_opens_a_sheet_that_setup_cannot_draw() {
+        // Setup now draws the Quit sheet, so it is offered only while a step is working.
+        let idle = enrolled();
+        assert!(quit_sheet_for(&idle, false).is_none());
+        assert!(quit_sheet_for(&idle, true).is_some());
+    }
+
+    #[test]
+    fn the_quit_sheet_names_the_step_being_finished() {
+        let mut w = enrolled();
+        w.busy = Some(Busy::Syncing { done: 0, total: 0 });
+        w.progress = Some(crate::progress_ui::ProgressView {
+            text: "Publishing changes: 20 of 64".into(),
+            ..Default::default()
+        });
+        let t = quit_sheet_for(&w, false).unwrap();
+        assert!(t.contains("Publishing changes: 20 of 64"), "{t}");
+        assert!(t.contains("close when it's safe"), "{t}");
+    }
+
+    #[test]
+    fn a_running_pass_never_reads_waiting_or_offers_sync_now() {
+        let mut w = enrolled();
+        w.view.headline = Headline::Waiting;
+        w.busy = Some(Busy::Syncing { done: 0, total: 0 });
+        assert_eq!(headline(&w).text, "Syncing…");
+        let l = tray_labels(&w);
+        assert_eq!(l.sync, "Syncing…");
+        assert!(!l.sync_on);
+        w.busy = None;
+        assert_eq!(tray_labels(&w).sync, "Sync now");
+    }
+
+    #[test]
+    fn tray_labels_change_text_not_item_count() {
+        let mut w = enrolled();
+        let a = tray_labels(&w);
+        w.progress = Some(crate::progress_ui::ProgressView {
+            text: "Checking files: 1 of 9".into(),
+            ..Default::default()
+        });
+        w.busy = Some(Busy::Syncing { done: 0, total: 0 });
+        let b = tray_labels(&w);
+        assert_ne!(a.head, b.head);
+        assert!(!b.needs.is_empty() && !a.needs.is_empty());
     }
 
     #[test]

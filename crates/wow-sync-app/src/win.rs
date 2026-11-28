@@ -177,6 +177,33 @@ pub fn open_folder(path: &std::path::Path) -> bool {
     std::process::Command::new(opener).arg(path).spawn().is_ok()
 }
 
+/// Opens the folder that holds `path` with the file selected where the system supports it.
+/// The path is passed as one argument, never to a shell.
+pub fn reveal_file(path: &std::path::Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", path.display()))
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(path)
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        path.parent().is_some_and(open_folder)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
