@@ -497,7 +497,11 @@ impl PublishEffects for RealEffects<'_> {
     fn check_published(&mut self, obj: &ObjectRef) -> Result<ObjectCheck, EffectError> {
         self.check_yield()?;
         if let Some(p) = &self.publishing {
-            p.step();
+            let folder = match &obj.source {
+                ObjectSource::Folder { folder, .. } => Some(folder.as_str()),
+                ObjectSource::Bytes(_) => None,
+            };
+            p.step_for(folder, obj.size);
         }
         self.just_hashed = None;
         Ok(
@@ -861,6 +865,10 @@ impl<E: PublishEffects> PublishEffects for Faulty<'_, E> {
     fn hash_object(&mut self, rel: &str) -> Result<Sha256, EffectError> {
         self.read_gate()?;
         self.inner.hash_object(rel)
+    }
+    fn check_published(&mut self, obj: &ObjectRef) -> Result<ObjectCheck, EffectError> {
+        self.read_gate()?;
+        self.inner.check_published(obj)
     }
     fn put_object(&mut self, obj: &ObjectRef) -> Result<(u64, i128), EffectError> {
         self.effect_gate()?;

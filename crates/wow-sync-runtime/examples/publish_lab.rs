@@ -16,7 +16,12 @@ use wow_sync_runtime::{
     EnrollRequest, HashCache, JoinChoice, ScanCtl, ScriptedActivity, ServiceConfig, SliceService,
 };
 
-fn service(lab: &Path, wow: &str, state: &str, name: &str) -> (SliceService, std::sync::Arc<HashCache>) {
+fn service(
+    lab: &Path,
+    wow: &str,
+    state: &str,
+    name: &str,
+) -> (SliceService, std::sync::Arc<HashCache>) {
     let cfg = ServiceConfig {
         install_root: lab.join(wow),
         variant_folder: "_forever_".into(),
@@ -39,7 +44,10 @@ fn service(lab: &Path, wow: &str, state: &str, name: &str) -> (SliceService, std
 }
 
 fn timed(label: &str, svc: &mut SliceService) {
-    let (r0, b0) = (OBJECTS_REREAD.load(Relaxed), OBJECT_BYTES_REREAD.load(Relaxed));
+    let (r0, b0) = (
+        OBJECTS_REREAD.load(Relaxed),
+        OBJECT_BYTES_REREAD.load(Relaxed),
+    );
     let t = Instant::now();
     let rep = svc.sync_once().unwrap();
     println!(
@@ -77,7 +85,9 @@ fn main() {
     let p = a.inspect();
     let gid = a
         .enroll(&EnrollRequest {
-            join: JoinChoice::New { name: "PublishLab".into() },
+            join: JoinChoice::New {
+                name: "PublishLab".into(),
+            },
             identity_confirmed: true,
             scope_confirmed: true,
             digest: p.digest,
@@ -91,7 +101,14 @@ fn main() {
         .unwrap()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir() && !p.file_name().unwrap().to_string_lossy().starts_with("Blizzard_"))
+        .filter(|p| {
+            p.is_dir()
+                && !p
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("Blizzard_")
+        })
         .collect();
     dirs.sort();
     touch_files(&dirs[0], 1, "one");
@@ -107,7 +124,10 @@ fn main() {
 
     let b_addons = lab.join("WoWB/_forever_/Interface/AddOns");
     std::fs::create_dir_all(&b_addons).unwrap();
-    for (from, to) in [(".build.info", ".build.info"), ("_forever_/.flavor.info", "_forever_/.flavor.info")] {
+    for (from, to) in [
+        (".build.info", ".build.info"),
+        ("_forever_/.flavor.info", "_forever_/.flavor.info"),
+    ] {
         std::fs::copy(lab.join("WoW").join(from), lab.join("WoWB").join(to)).unwrap();
     }
     let (mut b, _cb) = service(&lab, "WoWB", "stateB", "LAB-B");

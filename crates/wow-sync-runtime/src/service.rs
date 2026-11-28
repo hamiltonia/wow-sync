@@ -4258,6 +4258,15 @@ impl SliceService {
         track
             .0
             .set_total(wow_sync_core::plan::count_publish_objects(&publishable));
+        track.0.set_bytes_total(
+            publishable
+                .folders
+                .iter()
+                .filter(|f| f.transfer_eligible())
+                .flat_map(|f| f.file_entries.iter())
+                .map(|e| e.size)
+                .sum(),
+        );
         let mut le = w.enrollment.clone();
         le.next_seq = seq + 1;
         if state.write_atomic("enrollment.json", &encode(&le)).is_err() {

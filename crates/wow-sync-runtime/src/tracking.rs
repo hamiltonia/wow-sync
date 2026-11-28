@@ -419,6 +419,9 @@ pub(crate) struct PublishProgress {
     pass_id: u64,
     total: Arc<AtomicU64>,
     done: Arc<AtomicU64>,
+    bytes: Arc<AtomicU64>,
+    bytes_total: Arc<AtomicU64>,
+    name: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl PublishProgress {
@@ -428,6 +431,9 @@ impl PublishProgress {
             pass_id,
             total: Arc::default(),
             done: Arc::default(),
+            bytes: Arc::default(),
+            bytes_total: Arc::default(),
+            name: Arc::default(),
         }
     }
 
@@ -441,11 +447,30 @@ impl PublishProgress {
     }
 
     pub(crate) fn step(&self) {
+        self.step_for(None, 0);
+    }
+
+    /// One object handled: names the add-on it belongs to (when known) and counts its bytes.
+    pub(crate) fn step_for(&self, folder: Option<&str>, bytes: u64) {
         let done = self.done.fetch_add(1, Ordering::Relaxed) + 1;
+        let bytes_done = self.bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
         let mut e = blank(self.pass_id, Phase::Publishing);
+        let mut name = self.name.lock().unwrap_or_else(|x| x.into_inner());
+        if let Some(f) = folder {
+            if name.as_deref() != Some(f) {
+                *name = Some(f.to_string());
+            }
+        }
+        e.current = name.clone();
         e.items_done = done;
         e.items_total = self.total.load(Ordering::Relaxed).max(done);
+        e.bytes_done = bytes_done;
+        e.bytes_total = self.bytes_total.load(Ordering::Relaxed).max(bytes_done);
         self.hub.emit_throttled(e);
+    }
+
+    pub(crate) fn set_bytes_total(&self, n: u64) {
+        self.bytes_total.store(n, Ordering::Relaxed);
     }
 }
 
@@ -454,6 +479,23 @@ mod tests {
     use super::*;
     use crate::history::{ChangeReason, FileCounts, VersionLabel};
     use wow_sync_core::paths::validate_folder_name;
+
+    #[test]
+    fn publishing_progress_names_the_addon_and_counts_bytes() {
+        let hub = ProgressHub::with_min_interval(Duration::ZERO);
+        let rx = hub.subscribe();
+        let p = PublishProgress::new(&hub, 3);
+        p.set_total(4);
+        p.set_bytes_total(1000);
+        p.step_for(Some("Alpha"), 300);
+        p.step_for(None, 20);
+        let ev: Vec<_> = rx.try_iter().collect();
+        assert_eq!(ev[0].current.as_deref(), Some("Alpha"));
+        assert_eq!((ev[0].items_done, ev[0].items_total), (1, 4));
+        assert_eq!((ev[0].bytes_done, ev[0].bytes_total), (300, 1000));
+        assert_eq!(ev[1].current.as_deref(), Some("Alpha"));
+        assert_eq!(ev[1].bytes_done, 320);
+    }
 
     #[test]
     fn settings_progress_reports_units_name_and_origin() {
