@@ -127,9 +127,9 @@ fn version_text(v: &VersionLabel) -> String {
 /// "old → new"; one word when the add-on appeared or went away.
 pub fn what_text(r: &ChangeRecord) -> String {
     match (&r.old_version, &r.new_version) {
-        (VersionLabel::New, VersionLabel::New) | (VersionLabel::Removed, VersionLabel::Removed) => {
-            String::new()
-        }
+        // Only a combined record has no single before or after; its name lists the add-ons.
+        (VersionLabel::New, VersionLabel::New) => "several add-ons".into(),
+        (VersionLabel::Removed, VersionLabel::Removed) => "several add-ons removed".into(),
         (VersionLabel::New, new) => format!("new, {}", version_text(new)),
         (old, VersionLabel::Removed) => format!("removed, was {}", version_text(old)),
         (old, new) if old == new => version_text(new),
@@ -415,6 +415,23 @@ pub(crate) mod tests {
             ms: 0,
             identity: None,
         }
+    }
+
+    #[test]
+    fn a_combined_record_never_has_an_empty_what() {
+        let mut r = rec(
+            ChangeKind::Published,
+            "36 add-ons: A, B, C, D, E and 31 more",
+            None,
+        );
+        r.old_version = VersionLabel::New;
+        r.new_version = VersionLabel::New;
+        assert_eq!(what_text(&r), "several add-ons");
+        assert_eq!(row_of(&r).what, "shared, several add-ons");
+        assert!(!crate::progress_ui::record_log(&r).contains(": ,"));
+        r.old_version = VersionLabel::Removed;
+        r.new_version = VersionLabel::Removed;
+        assert!(!what_text(&r).is_empty());
     }
 
     #[test]

@@ -44,6 +44,8 @@ pub enum Cmd {
     Group(GroupAction),
     /// Re-read every add-on file once, ignoring the hash cache ("Check all files").
     CheckAllFiles,
+    /// A request from Settings > Computer and group.
+    Computer(ComputerCmd),
 }
 
 /// The outcome of the last group command, with a counter so a screen shows each result once.
@@ -223,6 +225,48 @@ pub struct Shared {
     /// Set by the window each time it queues a command, so a sync pass that is only reading
     /// stops at the next file and the command is answered at once.
     pub command_pending: Arc<AtomicBool>,
+    /// The service's progress stream, for the quit-wait text and its log lines.
+    pub progress_hub: Option<wow_sync_runtime::ProgressHub>,
+    /// What the Settings "Computer and group" section shows, and the answers it waits for.
+    pub computer: ComputerShared,
+}
+
+/// A change made from the "Computer and group" section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComputerChange {
+    WowFolder,
+    ProviderFolder,
+    SwitchGroup,
+}
+
+/// The result of the last change, with a counter so it shows once.
+#[derive(Clone, Debug)]
+pub struct ComputerOutcome {
+    pub seq: u64,
+    pub change: ComputerChange,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ComputerShared {
+    /// Bumped on every answer so the window knows when to look.
+    pub seq: u64,
+    pub info: Option<Result<wow_sync_runtime::ComputerInfo, String>>,
+    pub groups: Vec<wow_sync_runtime::GroupListing>,
+    pub wow_check: Option<(PathBuf, wow_sync_runtime::WowFolderCheck)>,
+    pub provider_check: Option<(PathBuf, wow_sync_runtime::ProviderFolderCheck)>,
+    pub outcome: Option<ComputerOutcome>,
+}
+
+/// One request from the "Computer and group" section.
+pub enum ComputerCmd {
+    Refresh,
+    CheckWow(wow_sync_runtime::WowFolderChange),
+    ChangeWow(wow_sync_runtime::WowFolderChange),
+    CheckProvider(PathBuf),
+    ChangeProvider(PathBuf),
+    Switch(wow_sync_runtime::SwitchRequest),
 }
 
 impl Shared {
@@ -327,6 +371,142 @@ fn humane(e: &wow_sync_runtime::ServiceError) -> String {
             .into()
     } else {
         raw
+    }
+}
+
+fn publish_computer<F: FnOnce(&mut ComputerShared)>(shared: &SharedState, wake: &Sender<()>, f: F) {
+    publish(shared, wake, |g| {
+        g.computer.seq += 1;
+        f(&mut g.computer);
+    });
+}
+
+fn read_info(svc: &SliceService, shared: &SharedState, wake: &Sender<()>) {
+    let info = svc.computer_info().map_err(|e| humane(&e));
+    let groups = info
+        .as_ref()
+        .ok()
+        .map(|i| svc.list_groups(&i.provider_folder))
+        .unwrap_or_default();
+    if let Err(e) = &info {
+        crate::app::log_warn(&format!("computer and group info not available: {e}"));
+    }
+    publish_computer(shared, wake, |c| {
+        c.info = Some(info);
+        c.groups = groups;
+    });
+}
+
+/// Performs one "Computer and group" request. Returns true when the configuration changed and
+/// a pass should follow. A change keeps the saved target, hash cache and shared folder label
+/// in step with what the service now uses.
+fn handle_computer(
+    s: &mut SliceService,
+    c: ComputerCmd,
+    opts: &BackendOptions,
+    active: &mut Option<Target>,
+    shared: &SharedState,
+    wake: &Sender<()>,
+    read_ctl: &dyn Fn(&Target) -> ScanCtl,
+) -> bool {
+    use crate::backend::ComputerChange as Ch;
+    let finish = |change: Ch, res: Result<String, String>, shared: &SharedState| {
+        let (ok, detail) = match res {
+            Ok(d) => (true, d),
+            Err(e) => (false, e),
+        };
+        if ok {
+            crate::app::log(&format!("computer and group: {change:?} done"));
+        } else {
+            crate::app::log_warn(&format!("computer and group: {change:?} failed: {detail}"));
+        }
+        publish_computer(shared, wake, |c| {
+            c.outcome = Some(ComputerOutcome {
+                seq: c.outcome.as_ref().map_or(1, |o| o.seq + 1),
+                change,
+                ok,
+                detail,
+            })
+        });
+    };
+    let adopt = |s: &mut SliceService, cfg: &ServiceConfig, active: &mut Option<Target>| {
+        let t = Target {
+            install_root: cfg.install_root.clone(),
+            variant_folder: cfg.variant_folder.clone(),
+            shared_root: cfg.shared_root.clone(),
+        };
+        if opts.save_target {
+            save_target(&opts.state_dir, &t);
+        }
+        wow_sync_runtime::HashCache::prune_stale(&opts.state_dir, &cache_scope(&t));
+        s.set_read_ctl(read_ctl(&t));
+        publish(shared, wake, |g| {
+            g.shared_root = Some(t.shared_root.clone())
+        });
+        *active = Some(t);
+    };
+    match c {
+        ComputerCmd::Refresh => {
+            read_info(s, shared, wake);
+            false
+        }
+        ComputerCmd::CheckWow(req) => {
+            let r = s.check_wow_folder(&req);
+            publish_computer(shared, wake, |c| c.wow_check = Some((req.install_root, r)));
+            false
+        }
+        ComputerCmd::CheckProvider(p) => {
+            let r = s.check_provider_folder(&p);
+            publish_computer(shared, wake, |c| c.provider_check = Some((p, r)));
+            false
+        }
+        ComputerCmd::ChangeWow(req) => match s.change_wow_folder(&req) {
+            Ok(cfg) => {
+                adopt(s, &cfg, active);
+                read_info(s, shared, wake);
+                finish(
+                    Ch::WowFolder,
+                    Ok("this computer now syncs the new folder.".into()),
+                    shared,
+                );
+                true
+            }
+            Err(e) => {
+                finish(Ch::WowFolder, Err(humane(&e)), shared);
+                false
+            }
+        },
+        ComputerCmd::ChangeProvider(p) => match s.change_provider_folder(&p) {
+            Ok(cfg) => {
+                adopt(s, &cfg, active);
+                read_info(s, shared, wake);
+                finish(
+                    Ch::ProviderFolder,
+                    Ok("the group carries on in the new folder.".into()),
+                    shared,
+                );
+                true
+            }
+            Err(e) => {
+                finish(Ch::ProviderFolder, Err(humane(&e)), shared);
+                false
+            }
+        },
+        ComputerCmd::Switch(req) => match s.switch_group(&req) {
+            Ok(_) => {
+                read_info(s, shared, wake);
+                finish(
+                    Ch::SwitchGroup,
+                    Ok("this computer joined the group.".into()),
+                    shared,
+                );
+                true
+            }
+            Err(e) => {
+                finish(Ch::SwitchGroup, Err(humane(&e)), shared);
+                false
+            }
+        },
     }
 }
 
@@ -844,6 +1024,7 @@ fn run(
         // Every service, however it is opened, gets the hash cache, quit cancel and command
         // interrupt.
         s.set_read_ctl(read_ctl(t));
+        lock(&shared).progress_hub = Some(s.progress_hub());
         spawn_pump(s.progress_hub(), shared.clone(), wake.clone());
         #[cfg(test)]
         tests::count_open(&opts.state_dir);
@@ -1005,6 +1186,13 @@ fn run(
                             Err(e) => humane(&e),
                         }
                     });
+                    force = true;
+                }
+                continue;
+            }
+            Some(Cmd::Computer(c)) => {
+                let Some(s) = svc.as_mut() else { continue };
+                if handle_computer(s, c, &opts, &mut active, &shared, &wake, &read_ctl) {
                     force = true;
                 }
                 continue;

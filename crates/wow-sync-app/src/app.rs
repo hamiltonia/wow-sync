@@ -71,6 +71,18 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
+/// A change from Settings > Computer and group that is waiting for the person's answer.
+#[derive(Clone, Debug)]
+pub struct CgPending {
+    pub change: crate::computer_group::Change,
+    /// `None` while the runtime is still checking.
+    pub picked: Option<crate::computer_group::Picked>,
+    pub path: Option<std::path::PathBuf>,
+    pub wow: Option<wow_sync_runtime::WowFolderChange>,
+    pub switch: Option<wow_sync_runtime::SwitchRequest>,
+    pub busy: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sheet {
     FirstClose,
@@ -94,6 +106,15 @@ pub enum Act {
     SetLogFilter(u8),
     CopyLog,
     OpenLogFile,
+    /// Computer and group: choose a new WoW folder / Dropbox folder, or a group to switch to.
+    CgPickWow,
+    CgPickProvider,
+    CgSwitch {
+        id: String,
+        name: String,
+    },
+    CgConfirm,
+    CgCancel,
     LogJumpToLatest,
     OpenAddon(String),
     OpenComputer(usize),
@@ -238,6 +259,9 @@ pub struct Shell {
     seen_group_result: u64,
     /// A group action is on its way to the sync thread; further ones wait for its result.
     group_pending: bool,
+    /// The change the "Computer and group" section is asking about, if any.
+    pub cg: Option<CgPending>,
+    seen_computer_outcome: u64,
     /// A pause or resume has been sent and not yet seen applied: what was asked for, and when.
     pause_pending: Option<(bool, std::time::Instant)>,
     /// When each add-on was first seen unavailable in this run; kept only while it stays so.
@@ -361,6 +385,8 @@ impl Shell {
             message: String::new(),
             seen_group_result: 0,
             group_pending: false,
+            cg: None,
+            seen_computer_outcome: 0,
             pause_pending: None,
             unavailable_since: Default::default(),
             seen_test_mode: 0,
@@ -520,6 +546,15 @@ impl Shell {
     }
 
     pub fn send(&self, c: Cmd) {
+        match &c {
+            Cmd::Computer(backend::ComputerCmd::CheckWow(_)) => {
+                backend::lock(&self.shared).computer.wow_check = None
+            }
+            Cmd::Computer(backend::ComputerCmd::CheckProvider(_)) => {
+                backend::lock(&self.shared).computer.provider_check = None
+            }
+            _ => {}
+        }
         let wakes_pass = !matches!(c, Cmd::SyncNow | Cmd::QuitWhenSafe);
         if let Some(tx) = &self.tx {
             let _ = tx.send(c);
@@ -616,6 +651,7 @@ impl Shell {
         self.first_close_done = settings.first_close_seen;
         self.settings_offer_dismissed = settings.settings_offer_dismissed;
         self.merge_preview(preview);
+        self.cg_absorb();
         self.mark_checking_rows();
         if enrolled_now && self.setup.working {
             self.setup.working = false;
@@ -628,6 +664,9 @@ impl Shell {
             self.loaded = true;
             if let Some(b) = self.boot.take() {
                 if let Some(p) = b.page {
+                    if p == Page::AppSettings {
+                        self.send(Cmd::Computer(backend::ComputerCmd::Refresh));
+                    }
                     self.page = p;
                 }
                 if let Some(f) = b.filter {
@@ -649,6 +688,9 @@ impl Shell {
         }
         if quit_ready && self.quit_pending {
             log("quit: safe to stop, exiting");
+            if let Some(h) = backend::lock(&self.shared).progress_hub.as_ref() {
+                h.quit_ready();
+            }
             cx.quit();
         }
         cx.notify();
@@ -676,7 +718,7 @@ impl Shell {
                 .quit_started
                 .is_some_and(|t| t.elapsed() >= Duration::from_secs(1))
         {
-            let t = model::quit_wait_text(&self.w);
+            let t = self.live_quit_text();
             log(&format!("quit: still waiting after 1 s, {t}"));
             self.sheet_from = Some(self.opener.clone());
             self.sheet = Some(Sheet::Quit(t));
@@ -767,6 +809,15 @@ impl Shell {
 
     pub fn quit_text(&self) -> String {
         model::sheet_quit_text(&self.w).unwrap_or_else(|| "Quit WoW Sync?".into())
+    }
+
+    fn live_quit_text(&self) -> String {
+        let rt = backend::lock(&self.shared)
+            .progress_hub
+            .as_ref()
+            .and_then(|h| h.quit_wait())
+            .map(|q| q.text());
+        model::quit_wait_text_with(&self.w, rt.as_deref())
     }
 
     fn open_detail_arg(&mut self, d: &str) {
@@ -1011,6 +1062,11 @@ impl Shell {
                         .show(self.page, "The shared folder could not be opened.");
                 }
             }
+            Act::CgPickWow => self.cg_pick_wow(cx),
+            Act::CgPickProvider => self.cg_pick_provider(cx),
+            Act::CgSwitch { id, name } => self.cg_start_switch(id, name),
+            Act::CgCancel => self.cg = None,
+            Act::CgConfirm => self.cg_confirm(),
             Act::DismissNotice => self.notice.dismiss(),
             Act::Group(_) if self.group_pending => {}
             Act::Group(a) => match crate::features::gate(&self.w, a.kind()) {
@@ -1041,14 +1097,270 @@ impl Shell {
         }));
     }
 
+    fn cg_info(&self) -> Option<wow_sync_runtime::ComputerInfo> {
+        backend::lock(&self.shared)
+            .computer
+            .info
+            .clone()
+            .and_then(|r| r.ok())
+    }
+
+    /// Asks for a game folder; the runtime then says whether this computer may use it.
+    fn cg_pick_wow(&mut self, cx: &mut Context<Self>) {
+        let Some(info) = self.cg_info() else {
+            self.notice
+                .show(self.page, "This computer's setup could not be read yet.");
+            return;
+        };
+        log("computer and group: WoW folder picker opened");
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose the World of Warcraft folder".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Some(p) = (match rx.await {
+                Ok(Ok(Some(v))) => v.into_iter().next(),
+                _ => None,
+            }) else {
+                log("computer and group: WoW folder picker closed without a choice");
+                return;
+            };
+            let looked = p.clone();
+            let found = cx
+                .background_executor()
+                .spawn(async move { wow_sync_runtime::install_from_choice(&looked) })
+                .await;
+            this.update(cx, |s, cx| {
+                s.cg_wow_chosen(p, found, &info);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn cg_wow_chosen(
+        &mut self,
+        chosen: std::path::PathBuf,
+        found: Option<(wow_sync_runtime::DetectedInstall, Option<String>)>,
+        info: &wow_sync_runtime::ComputerInfo,
+    ) {
+        use crate::computer_group::{Change, Picked};
+        let Some((install, _)) = found else {
+            log_warn(&format!(
+                "computer and group: {} is not a game folder",
+                chosen.display()
+            ));
+            self.cg = Some(CgPending {
+                change: Change::WowFolder,
+                picked: Some(Picked::WowRefused {
+                    reason: "That is not a World of Warcraft folder.".into(),
+                }),
+                path: None,
+                wow: None,
+                switch: None,
+                busy: false,
+            });
+            return;
+        };
+        let variant = if install.variants.contains(&info.variant_folder) {
+            info.variant_folder.clone()
+        } else {
+            install.variants.first().cloned().unwrap_or_default()
+        };
+        let req = wow_sync_runtime::WowFolderChange {
+            install_root: install.root.clone(),
+            variant_folder: variant,
+            identity_confirmed: false,
+            scope_confirmed: false,
+            digest: None,
+        };
+        log(&format!(
+            "computer and group: checking {}",
+            install.root.display()
+        ));
+        self.cg = Some(CgPending {
+            change: Change::WowFolder,
+            picked: None,
+            path: Some(install.root),
+            wow: Some(req.clone()),
+            switch: None,
+            busy: false,
+        });
+        self.send(Cmd::Computer(backend::ComputerCmd::CheckWow(req)));
+    }
+
+    fn cg_pick_provider(&mut self, cx: &mut Context<Self>) {
+        log("computer and group: Dropbox folder picker opened");
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose your Dropbox folder".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Some(p) = (match rx.await {
+                Ok(Ok(Some(v))) => v.into_iter().next(),
+                _ => None,
+            }) else {
+                log("computer and group: Dropbox folder picker closed without a choice");
+                return;
+            };
+            this.update(cx, |s, cx| {
+                s.cg = Some(CgPending {
+                    change: crate::computer_group::Change::ProviderFolder,
+                    picked: None,
+                    path: Some(p.clone()),
+                    wow: None,
+                    switch: None,
+                    busy: false,
+                });
+                s.send(Cmd::Computer(backend::ComputerCmd::CheckProvider(p)));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn cg_start_switch(&mut self, id: String, name: String) {
+        let (Some(info), Ok(target)) = (
+            self.cg_info(),
+            wow_sync_runtime::core::ids::GroupId::parse(&id),
+        ) else {
+            self.notice.show(self.page, "That group could not be read.");
+            return;
+        };
+        let req = wow_sync_runtime::WowFolderChange {
+            install_root: info.wow_folder.clone(),
+            variant_folder: info.variant_folder.clone(),
+            identity_confirmed: false,
+            scope_confirmed: false,
+            digest: None,
+        };
+        self.cg = Some(CgPending {
+            change: crate::computer_group::Change::SwitchGroup { id, name },
+            picked: None,
+            path: Some(info.wow_folder),
+            wow: Some(req.clone()),
+            switch: Some(wow_sync_runtime::SwitchRequest {
+                target,
+                identity_confirmed: false,
+                scope_confirmed: false,
+                digest: None,
+            }),
+            busy: false,
+        });
+        // The check supplies the digest of this computer's files that the switch needs.
+        self.send(Cmd::Computer(backend::ComputerCmd::CheckWow(req)));
+    }
+
+    /// The confirmation's button. The card has stated the folders and the group, so confirming
+    /// it is the person's identity and scope confirmation.
+    fn cg_confirm(&mut self) {
+        let Some(p) = self.cg.as_mut() else { return };
+        if p.busy || p.picked.is_none() && p.switch.is_none() {
+            return;
+        }
+        if crate::computer_group::blocked_reason(&p.change, p.picked.as_ref(), self.w.game_running)
+            .is_some()
+        {
+            return;
+        }
+        use crate::computer_group::Change;
+        let cmd = match (&p.change, p.wow.clone(), p.switch.clone(), p.path.clone()) {
+            (Change::WowFolder, Some(mut r), _, _) => {
+                r.identity_confirmed = true;
+                r.scope_confirmed = true;
+                backend::ComputerCmd::ChangeWow(r)
+            }
+            (Change::ProviderFolder, _, _, Some(path)) => {
+                backend::ComputerCmd::ChangeProvider(path)
+            }
+            (Change::SwitchGroup { .. }, _, Some(mut r), _) => {
+                r.identity_confirmed = true;
+                r.scope_confirmed = true;
+                backend::ComputerCmd::Switch(r)
+            }
+            _ => return,
+        };
+        log(&format!("computer and group: confirmed {:?}", p.change));
+        p.busy = true;
+        self.send(Cmd::Computer(cmd));
+    }
+
+    /// Takes the sync thread's answers to the section's requests.
+    fn cg_absorb(&mut self) {
+        let c = backend::lock(&self.shared).computer.clone();
+        if let Some(p) = self.cg.as_mut() {
+            if p.picked.is_none() {
+                if let (Some(path), Some((cp, chk))) = (p.path.as_ref(), c.wow_check.as_ref()) {
+                    if cp == path {
+                        let folder = cp.display().to_string();
+                        if let wow_sync_runtime::WowFolderCheck::Usable { digest, .. } = chk {
+                            if let Some(s) = p.switch.as_mut() {
+                                s.digest = *digest;
+                            }
+                            if let Some(w) = p.wow.as_mut() {
+                                w.digest = *digest;
+                            }
+                        }
+                        p.picked = Some(crate::computer_group::picked_from_wow(&folder, chk));
+                    }
+                }
+                if let (Some(path), Some((cp, chk))) = (p.path.as_ref(), c.provider_check.as_ref())
+                {
+                    if cp == path {
+                        let folder = cp.display().to_string();
+                        p.picked = Some(crate::computer_group::picked_from_provider(&folder, chk));
+                    }
+                }
+            }
+        }
+        if let Some(o) = c
+            .outcome
+            .as_ref()
+            .filter(|o| o.seq != self.seen_computer_outcome)
+        {
+            self.seen_computer_outcome = o.seq;
+            let change = match (&self.cg, o.change) {
+                (Some(p), _) => p.change.clone(),
+                (None, backend::ComputerChange::WowFolder) => {
+                    crate::computer_group::Change::WowFolder
+                }
+                (None, backend::ComputerChange::ProviderFolder) => {
+                    crate::computer_group::Change::ProviderFolder
+                }
+                (None, backend::ComputerChange::SwitchGroup) => {
+                    crate::computer_group::Change::SwitchGroup {
+                        id: String::new(),
+                        name: String::new(),
+                    }
+                }
+            };
+            self.notice.result(
+                self.page,
+                crate::computer_group::result_notice(&change, o.ok, &o.detail),
+            );
+            self.cg = None;
+        }
+    }
+
     fn begin_quit(&mut self) {
         if !self.quit_pending {
             self.quit_started = Some(std::time::Instant::now());
         }
         self.quit_pending = true;
-        backend::lock(&self.shared)
-            .abort_reads
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        {
+            let g = backend::lock(&self.shared);
+            if let Some(h) = g.progress_hub.as_ref() {
+                h.request_quit();
+            }
+            g.abort_reads
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.send(Cmd::QuitWhenSafe);
     }
 
@@ -1058,6 +1370,9 @@ impl Shell {
     }
 
     pub fn nav(&mut self, p: Page) {
+        if p == Page::AppSettings {
+            self.send(Cmd::Computer(backend::ComputerCmd::Refresh));
+        }
         self.page = p;
         self.detail = Detail::None;
         self.detail_stack.clear();
@@ -2498,7 +2813,7 @@ impl Shell {
         let pal = self.pal();
         let sheet = self.sheet.clone()?;
         let waiting = self.quit_pending && matches!(sheet, Sheet::Quit(_));
-        let live = model::sheet_quit_text(&self.w);
+        let live = model::sheet_quit_text(&self.w).map(|_| self.live_quit_text());
         let (msg, first, other) = match &sheet {
             Sheet::FirstClose => (
                 "WoW Sync keeps running in the tray and keeps your add-ons in sync. To stop it, choose Quit WoW Sync from the tray menu.".to_string(),

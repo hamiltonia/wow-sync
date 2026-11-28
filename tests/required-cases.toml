@@ -2070,5 +2070,15 @@ tests = [
     "computer_group::tests::a_result_notice_names_the_change",
     "computer_group::tests::member_and_group_lines_read_plainly",
     "computer_group::tests::switching_says_exactly_what_happens",
+    "computer_group::tests::runtime_answers_become_what_the_section_shows",
+    "computer_group::tests::not_available_yet_is_shown_plainly",
+]
+
+[[case]]
+id = "R12-app:progress-text-and-combined-records"
+tier = "offline"
+tests = [
+   "history_ui::tests::a_combined_record_never_has_an_empty_what",
+   "model::tests::the_service_account_of_the_wait_wins_when_it_has_one",
 ]
 # <<< section: R12-app

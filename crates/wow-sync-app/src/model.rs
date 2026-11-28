@@ -1470,6 +1470,15 @@ pub fn sheet_quit_text(w: &World) -> Option<String> {
     (pass_running(w) || w.busy == Some(Busy::Pausing)).then(|| quit_wait_text(w))
 }
 
+/// The same, preferring the service's own account of what it is finishing (`runtime`, such as
+/// "Finishing publishing changes: BagBrother, 20 of 45") over the window's progress text.
+pub fn quit_wait_text_with(w: &World, runtime: Option<&str>) -> String {
+    match runtime.filter(|t| !t.is_empty()) {
+        Some(t) => format!("{t}. WoW Sync will close when it's safe."),
+        None => quit_wait_text(w),
+    }
+}
+
 /// What the Quit sheet says while the app waits for a safe point: the step it is finishing, with
 /// the progress it already shows.
 pub fn quit_wait_text(w: &World) -> String {
@@ -2186,12 +2195,32 @@ mod tests {
         let mut w = enrolled();
         w.busy = Some(Busy::Syncing { done: 0, total: 0 });
         w.progress = Some(crate::progress_ui::ProgressView {
-            text: "Publishing changes: 20 of 64".into(),
+            text: "Publishing ElvUI: 20 of 64 files".into(),
             ..Default::default()
         });
         let t = quit_sheet_for(&w, false).unwrap();
-        assert!(t.contains("Publishing changes: 20 of 64"), "{t}");
+        assert!(t.contains("Publishing ElvUI: 20 of 64 files"), "{t}");
         assert!(t.contains("close when it's safe"), "{t}");
+    }
+
+    #[test]
+    fn the_service_account_of_the_wait_wins_when_it_has_one() {
+        let mut w = enrolled();
+        w.busy = Some(Busy::Syncing { done: 0, total: 0 });
+        w.progress = Some(crate::progress_ui::ProgressView {
+            text: "Publishing ElvUI: 20 of 64 files".into(),
+            ..Default::default()
+        });
+        let t = quit_wait_text_with(
+            &w,
+            Some("Finishing publishing changes: BagBrother, 20 of 45"),
+        );
+        assert!(
+            t.starts_with("Finishing publishing changes: BagBrother, 20 of 45."),
+            "{t}"
+        );
+        assert!(quit_wait_text_with(&w, None).contains("ElvUI"));
+        assert!(quit_wait_text_with(&w, Some("")).contains("ElvUI"));
     }
 
     #[test]

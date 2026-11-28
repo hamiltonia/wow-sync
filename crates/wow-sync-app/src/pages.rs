@@ -2759,10 +2759,162 @@ impl Shell {
         if self.expanded.contains("diag-open") {
             data.extend(self.diag_sheet(cx));
         }
+        col = col.child(self.computer_group_panel(cx));
         col = col.child(self.panel("Data", data));
         let q = self.btn("quit", "Quit WoW Sync", Bk::Secondary, Act::Quit, cx);
         col.child(self.panel("Quit", vec![q.into_any_element()]))
             .into_any_element()
+    }
+
+    /// Settings > Computer and group: what this computer is set up with, and the three changes.
+    fn computer_group_panel(&mut self, cx: &mut Context<Self>) -> Div {
+        use crate::computer_group as cg;
+        let (info, groups) = {
+            let g = crate::backend::lock(&self.shared);
+            (g.computer.info.clone(), g.computer.groups.clone())
+        };
+        let mut v: Vec<AnyElement> = Vec::new();
+        let info = match info {
+            None => {
+                v.push(
+                    self.muted("Reading this computer's setup…")
+                        .into_any_element(),
+                );
+                return self.panel("Computer and group", v);
+            }
+            Some(Err(e)) => {
+                v.push(
+                    self.muted(format!("This computer's setup could not be read: {e}"))
+                        .into_any_element(),
+                );
+                return self.panel("Computer and group", v);
+            }
+            Some(Ok(i)) => cg::info_from(&i, &groups, crate::world::now_ms()),
+        };
+        for (l, t) in [
+            (
+                "WoW folder",
+                format!("{} ({})", info.wow_folder, info.variant),
+            ),
+            ("Dropbox folder", info.provider_folder.clone()),
+            ("Group", info.group.clone()),
+            ("This computer", info.computer.clone()),
+        ] {
+            v.push(self.muted(format!("{l}: {t}")).into_any_element());
+        }
+        v.push(self.muted("Computers in this group:").into_any_element());
+        for m in &info.members {
+            v.push(
+                self.muted(format!("  {}", cg::member_line(m)))
+                    .into_any_element(),
+            );
+        }
+        let pending = self.cg.clone();
+        if let Some(p) = pending {
+            let picked = p.picked.clone();
+            let confirm = match &p.picked {
+                None => None,
+                Some(_) => Some(cg::confirm_for(
+                    &p.change,
+                    &info,
+                    picked.as_ref(),
+                    self.w.game_running,
+                )),
+            };
+            match confirm {
+                None => v.push(self.muted("Checking…").into_any_element()),
+                Some(c) => {
+                    v.push(self.heading(&c.title, 3).into_any_element());
+                    for l in &c.lines {
+                        v.push(self.muted(l.clone()).into_any_element());
+                    }
+                    if let Some(b) = &c.blocked {
+                        v.push(self.muted(b.clone()).into_any_element());
+                    }
+                    let mut row = div().flex().gap(u(10.));
+                    match (&c.confirm_label, &c.blocked, p.busy) {
+                        (Some(l), None, false) => {
+                            row = row.child(self.btn(
+                                "cg-confirm",
+                                l,
+                                Bk::Primary,
+                                Act::CgConfirm,
+                                cx,
+                            ))
+                        }
+                        (Some(l), Some(why), _) => {
+                            row = row.child(self.btn_off("cg-confirm", l, why, cx))
+                        }
+                        (Some(l), None, true) => {
+                            row = row.child(self.btn_off("cg-confirm", l, "working", cx))
+                        }
+                        (None, _, _) => {}
+                    }
+                    row = row.child(self.btn(
+                        "cg-cancel",
+                        "Cancel",
+                        Bk::Secondary,
+                        Act::CgCancel,
+                        cx,
+                    ));
+                    v.push(row.into_any_element());
+                }
+            }
+            return self.panel("Computer and group", v);
+        }
+        v.push(
+            div()
+                .flex()
+                .gap(u(10.))
+                .child(self.btn(
+                    "cg-wow",
+                    "Change WoW folder…",
+                    Bk::Secondary,
+                    Act::CgPickWow,
+                    cx,
+                ))
+                .child(self.btn(
+                    "cg-provider",
+                    "Change Dropbox folder…",
+                    Bk::Secondary,
+                    Act::CgPickProvider,
+                    cx,
+                ))
+                .into_any_element(),
+        );
+        let others: Vec<_> = info.groups.iter().filter(|g| !g.current).cloned().collect();
+        if !info.groups.is_empty() {
+            v.push(
+                self.muted("Groups in this Dropbox folder:")
+                    .into_any_element(),
+            );
+            for g in &info.groups {
+                v.push(
+                    self.muted(format!("  {}", cg::group_line(g)))
+                        .into_any_element(),
+                );
+            }
+        }
+        for g in others {
+            let label = format!("Switch to \"{}\"…", g.name);
+            let key = format!("cg-switch-{}", g.id);
+            v.push(
+                div()
+                    .flex()
+                    .child(self.btn(
+                        &key,
+                        &label,
+                        Bk::Secondary,
+                        Act::CgSwitch {
+                            id: g.id.clone(),
+                            name: g.name.clone(),
+                        },
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
+        }
+        self.panel("Computer and group", v)
     }
 
     // ------------------------------------------------------------------- About
