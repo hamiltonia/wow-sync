@@ -16,7 +16,6 @@ mod assets;
 mod backend;
 mod brand;
 mod change_ui;
-#[allow(dead_code)] // wired to the UI once the runtime computer/group interface is merged
 mod computer_group;
 mod computers_ui;
 mod consent;

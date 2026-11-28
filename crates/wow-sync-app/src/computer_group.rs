@@ -47,6 +47,8 @@ pub enum Picked {
     WowRefused { reason: String },
     /// A Dropbox folder; `group_found` says whether this group is in it.
     Provider { folder: String, group_found: bool },
+    /// A Dropbox folder that could not be read.
+    ProviderProblem { reason: String },
 }
 
 /// The confirmation in front of the user.
@@ -135,6 +137,12 @@ pub fn confirm_for(c: &Change, info: &Info, picked: Option<&Picked>, wow_running
             confirm_label: None,
             blocked: None,
         },
+        (Change::ProviderFolder, Some(Picked::ProviderProblem { reason })) => Confirm {
+            title: "That folder can't be read".into(),
+            lines: vec![reason.clone(), "Nothing was changed.".into()],
+            confirm_label: None,
+            blocked: None,
+        },
         (Change::SwitchGroup { name, .. }, _) => Confirm {
             title: format!("Switch to \"{name}\"?"),
             lines: switch_lines(&info.group, name),
@@ -157,6 +165,80 @@ pub fn switch_lines(current: &str, target: &str) -> Vec<String> {
         format!("Its history in \"{current}\" is kept."),
         format!("It then goes through setup for \"{target}\", with guided enrollment."),
     ]
+}
+
+/// What the runtime reports, in the section's words.
+pub fn info_from(
+    i: &wow_sync_runtime::ComputerInfo,
+    groups: &[wow_sync_runtime::GroupListing],
+    now_ms: i64,
+) -> Info {
+    Info {
+        wow_folder: i.wow_folder.display().to_string(),
+        variant: i.variant_label.clone(),
+        provider_folder: i.provider_folder.display().to_string(),
+        group: i.group_name.clone(),
+        computer: i.computer_name.clone(),
+        members: i
+            .members
+            .iter()
+            .filter(|m| !m.retired)
+            .map(|m| Member {
+                name: m.name.clone(),
+                last_seen: m
+                    .last_seen_unix_ms
+                    .map(|t| crate::world::rel((now_ms - t) / 1000)),
+                this_computer: m.this_computer,
+            })
+            .collect(),
+        groups: groups
+            .iter()
+            .map(|g| GroupRow {
+                id: g.id.as_str().to_string(),
+                name: g.name.clone(),
+                members: g.members,
+                current: g.current,
+            })
+            .collect(),
+    }
+}
+
+pub fn picked_from_wow(folder: &str, c: &wow_sync_runtime::WowFolderCheck) -> Picked {
+    use wow_sync_runtime::WowFolderCheck as W;
+    match c {
+        W::Usable { variant_label, .. } => Picked::Wow {
+            folder: folder.to_string(),
+            variant: variant_label.clone(),
+        },
+        W::DifferentVariant {
+            variant_label,
+            reason,
+        } => Picked::WowRefused {
+            reason: format!(
+                "{reason} That folder is {variant_label}. To use it, switch to a group for it."
+            ),
+        },
+        W::Refused { reason } => Picked::WowRefused {
+            reason: reason.clone(),
+        },
+    }
+}
+
+pub fn picked_from_provider(folder: &str, c: &wow_sync_runtime::ProviderFolderCheck) -> Picked {
+    use wow_sync_runtime::ProviderFolderCheck as P;
+    match c {
+        P::SameGroup { .. } => Picked::Provider {
+            folder: folder.to_string(),
+            group_found: true,
+        },
+        P::GroupMissing { .. } | P::NotAMember => Picked::Provider {
+            folder: folder.to_string(),
+            group_found: false,
+        },
+        P::Problem { reason } => Picked::ProviderProblem {
+            reason: reason.clone(),
+        },
+    }
 }
 
 fn or_none(s: &str) -> &str {
@@ -334,5 +416,87 @@ mod tests {
     fn a_result_notice_names_the_change() {
         assert!(result_notice(&Change::WowFolder, false, "").contains("did not work"));
         assert!(result_notice(&Change::ProviderFolder, true, "").ends_with("Done."));
+    }
+
+    #[test]
+    fn runtime_answers_become_what_the_section_shows() {
+        use wow_sync_runtime::{ComputerInfo, MemberInfo, ProviderFolderCheck, WowFolderCheck};
+        let ci = ComputerInfo {
+            wow_folder: "/g".into(),
+            variant_folder: "_classic_era_".into(),
+            variant_label: "WoW Classic Era".into(),
+            provider_folder: "/d".into(),
+            group_id: "a".repeat(32),
+            group_name: "Home".into(),
+            computer_id: "c1".into(),
+            computer_name: "LAPTOP".into(),
+            members: vec![
+                MemberInfo {
+                    computer_id: "c1".into(),
+                    name: "LAPTOP".into(),
+                    last_seen_unix_ms: None,
+                    this_computer: true,
+                    retired: false,
+                },
+                MemberInfo {
+                    computer_id: "c2".into(),
+                    name: "OLD".into(),
+                    last_seen_unix_ms: Some(0),
+                    this_computer: false,
+                    retired: true,
+                },
+                MemberInfo {
+                    computer_id: "c3".into(),
+                    name: "DESK".into(),
+                    last_seen_unix_ms: Some(1_000_000 - 300_000),
+                    this_computer: false,
+                    retired: false,
+                },
+            ],
+        };
+        let i = info_from(&ci, &[], 1_000_000);
+        assert_eq!(i.members.len(), 2);
+        assert_eq!(member_line(&i.members[1]), "DESK, last seen 5 min ago");
+
+        let other = WowFolderCheck::DifferentVariant {
+            variant_label: "WoW Retail".into(),
+            reason: "Different game.".into(),
+        };
+        let Picked::WowRefused { reason } = picked_from_wow("/x", &other) else {
+            panic!("a different variant must be refused");
+        };
+        assert!(reason.contains("WoW Retail") && reason.contains("switch"));
+        assert!(matches!(
+            picked_from_provider("/x", &ProviderFolderCheck::NotAMember),
+            Picked::Provider {
+                group_found: false,
+                ..
+            }
+        ));
+        let c = confirm_for(
+            &Change::ProviderFolder,
+            &i,
+            Some(&picked_from_provider(
+                "/x",
+                &ProviderFolderCheck::Problem {
+                    reason: "Cannot read it.".into(),
+                },
+            )),
+            false,
+        );
+        assert!(c.confirm_label.is_none() && c.lines[0] == "Cannot read it.");
+    }
+
+    #[test]
+    fn not_available_yet_is_shown_plainly() {
+        let n = result_notice(
+            &Change::SwitchGroup {
+                id: "g".into(),
+                name: "A".into(),
+            },
+            false,
+            "not available yet",
+        );
+        assert!(n.contains("not available yet"));
     }
 }
