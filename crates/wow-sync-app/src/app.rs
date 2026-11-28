@@ -560,7 +560,7 @@ impl Shell {
             }
             _ => {}
         }
-        let wakes_pass = !matches!(c, Cmd::SyncNow | Cmd::QuitWhenSafe);
+        let wakes_pass = c.interrupts_pass();
         if let Some(tx) = &self.tx {
             let _ = tx.send(c);
             if wakes_pass {

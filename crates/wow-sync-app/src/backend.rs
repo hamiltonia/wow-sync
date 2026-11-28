@@ -48,6 +48,22 @@ pub enum Cmd {
     Computer(ComputerCmd),
 }
 
+impl Cmd {
+    /// Whether the command should make a running pass stop at its next safe point. Reads that
+    /// only look things up must not: opening a settings page would otherwise cut an apply short
+    /// after every package. Only Quit sets `abort_reads`.
+    pub fn interrupts_pass(&self) -> bool {
+        !matches!(
+            self,
+            Cmd::SyncNow
+                | Cmd::QuitWhenSafe
+                | Cmd::Computer(
+                    ComputerCmd::Refresh | ComputerCmd::CheckWow(_) | ComputerCmd::CheckProvider(_)
+                )
+        )
+    }
+}
+
 /// The outcome of the last group command, with a counter so a screen shows each result once.
 #[derive(Clone, Debug)]
 pub struct GroupResult {
@@ -1021,6 +1037,8 @@ fn run(
     };
     let open = |t: &Target| -> Result<SliceService, wow_sync_runtime::ServiceError> {
         let mut s = open_service(config_for(&opts, t), os_attach(&opts))?;
+        crate::diag_log::hide_root(&t.install_root, "<wow>");
+        crate::diag_log::hide_root(&t.shared_root, "<provider>");
         // Every service, however it is opened, gets the hash cache, quit cancel and command
         // interrupt.
         s.set_read_ctl(read_ctl(t));
@@ -1501,6 +1519,16 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looking_things_up_never_interrupts_a_running_pass() {
+        assert!(!Cmd::Computer(ComputerCmd::Refresh).interrupts_pass());
+        assert!(!Cmd::Computer(ComputerCmd::CheckProvider(PathBuf::from("x"))).interrupts_pass());
+        assert!(!Cmd::SyncNow.interrupts_pass());
+        assert!(!Cmd::QuitWhenSafe.interrupts_pass());
+        assert!(Cmd::Pause.interrupts_pass());
+        assert!(Cmd::Computer(ComputerCmd::ChangeProvider(PathBuf::from("x"))).interrupts_pass());
+    }
 
     fn lab_backend(tag: &str) -> (PathBuf, SharedState, Sender<Cmd>, Target) {
         let base = std::env::temp_dir().join(format!("wowsync-r8-{tag}-{}", std::process::id()));

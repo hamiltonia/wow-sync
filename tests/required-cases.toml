@@ -2117,4 +2117,12 @@ tests = [
    "history_ui::tests::a_combined_record_never_has_an_empty_what",
    "model::tests::the_service_account_of_the_wait_wins_when_it_has_one",
 ]
+[[case]]
+id = "R12-app:log-paths-redacted-and-lookups-do-not-interrupt"
+tier = "offline"
+tests = [
+    "diag_log::tests::chosen_folders_and_other_absolute_paths_never_reach_the_log",
+    "backend::tests::looking_things_up_never_interrupts_a_running_pass",
+]
+
 # <<< section: R12-app
