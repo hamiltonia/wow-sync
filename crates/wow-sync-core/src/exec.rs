@@ -123,6 +123,15 @@ pub trait PublishEffects {
     fn hash_object(&mut self, rel: &str) -> Result<Sha256, EffectError>;
     /// Copy the source to a temp file in the provider, verify its hash, rename over `rel`.
     fn put_object(&mut self, obj: &ObjectRef) -> Result<(u64, i128), EffectError>;
+    /// Whether the provider already holds `obj`. The default re-hashes it (M-05); an
+    /// implementation may trust a copy of the right length that it has not seen change
+    /// (D-34 Q12-1). Apply still verifies every blob's hash before installing it.
+    fn check_published(&mut self, obj: &ObjectRef) -> Result<ObjectCheck, EffectError>
+    where
+        Self: Sized,
+    {
+        check_object(self, &obj.rel, &obj.expect)
+    }
     fn observe_source(&mut self, folder: &str) -> Result<Option<SlotObs>, EffectError>;
     fn write_record(&mut self, rel: &str, bytes: &[u8]) -> Result<(), EffectError>;
     fn remove_own_record(&mut self, rel: &str) -> Result<(), EffectError>;
@@ -241,7 +250,7 @@ pub fn run_publish_objects<O: std::borrow::Borrow<ObjectRef>>(
     let mut uploaded = 0;
     for o in objects {
         let o: &ObjectRef = o.borrow();
-        match check_object(fx, &o.rel, &o.expect) {
+        match fx.check_published(o) {
             Ok(ObjectCheck::VerifiedOk) => continue,
             Ok(_) => {}
             Err(e) if e.kind == EffectErrorKind::Yielded => return PublishOutcome::Yielded,

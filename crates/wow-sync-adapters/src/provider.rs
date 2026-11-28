@@ -10,8 +10,37 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 
+/// Objects read in full by `check_object`, and their bytes; a diagnostic for the publish cost.
+pub static OBJECTS_REREAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static OBJECT_BYTES_REREAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub struct ProviderRoot {
     root: Root,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectProbe {
+    Missing,
+    CloudOnly,
+    Ok,
+    /// Present but not the expected content; write it again.
+    Replace,
+}
+
+type VerifiedKey = (std::path::PathBuf, String);
+
+/// (length, mtime) of objects this process wrote or hashed, by provider root and path.
+static VERIFIED: std::sync::Mutex<std::collections::BTreeMap<VerifiedKey, (u64, i128)>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+const VERIFIED_MAX: usize = 200_000;
+
+fn remember_verified(key: VerifiedKey, size: u64, mtime_ns: i128) {
+    let mut m = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+    if m.len() >= VERIFIED_MAX {
+        m.clear();
+    }
+    m.insert(key, (size, mtime_ns));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,11 +194,66 @@ impl ProviderRoot {
         }
         let mut f = self.root.open_read(rel, max_bytes)?;
         let (size, sha256) = sha256_stream(&path, &mut f, max_bytes)?;
+        OBJECTS_REREAD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        OBJECT_BYTES_REREAD.fetch_add(size, std::sync::atomic::Ordering::Relaxed);
         Ok(ObjectObs::Local {
             size,
             mtime_ns: meta.mtime_ns,
             sha256,
         })
+    }
+
+    /// Whether an object is already in place, without reading it unless it was seen to change.
+    /// A copy of the wrong length is `Replace`. A copy this process wrote or verified is `Ok`
+    /// while its length and mtime are unchanged and is re-hashed once if they differ; a copy
+    /// with no history is trusted by length (apply verifies every blob's hash before use).
+    pub fn probe_object(
+        &self,
+        rel: &str,
+        size: u64,
+        expect: [u8; 32],
+        max_bytes: u64,
+    ) -> Result<ObjectProbe, FsError> {
+        let meta = match self.root.check_components(rel) {
+            Ok(m) => m,
+            Err(e) if e.kind == FsErrorKind::NotFound => return Ok(ObjectProbe::Missing),
+            Err(e) if e.kind == FsErrorKind::CloudOnly => return Ok(ObjectProbe::CloudOnly),
+            Err(e) => return Err(e),
+        };
+        let path = self.root.join(rel)?;
+        if meta.is_dir {
+            return Err(FsError::new(
+                FsErrorKind::NotPlainFile,
+                &path,
+                "object is a directory",
+            ));
+        }
+        if meta.size != size {
+            return Ok(ObjectProbe::Replace);
+        }
+        let key = (self.root.path().to_path_buf(), rel.to_string());
+        let seen = VERIFIED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .copied();
+        match seen {
+            None => Ok(ObjectProbe::Ok),
+            Some(s) if s == (size, meta.mtime_ns) => Ok(ObjectProbe::Ok),
+            Some(_) => match self.check_object(rel, max_bytes)? {
+                ObjectObs::Local {
+                    size: s,
+                    mtime_ns,
+                    sha256,
+                } if sha256 == expect && s == size => {
+                    remember_verified(key, size, mtime_ns);
+                    Ok(ObjectProbe::Ok)
+                }
+                ObjectObs::Missing => Ok(ObjectProbe::Missing),
+                ObjectObs::CloudOnly => Ok(ObjectProbe::CloudOnly),
+                _ => Ok(ObjectProbe::Replace),
+            },
+        }
     }
 
     pub fn open_read(&self, rel: &str, limit: u64) -> Result<File, FsError> {
@@ -266,6 +350,11 @@ impl ProviderRoot {
                 Ok(())
             })?;
         let m = stat_entry(&target)?;
+        remember_verified(
+            (self.root.path().to_path_buf(), rel.to_string()),
+            m.size,
+            m.mtime_ns,
+        );
         Ok((m.size, m.mtime_ns))
     }
 
@@ -434,6 +523,47 @@ mod tests {
                 .unwrap_err()
                 .kind,
             FsErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn probe_trusts_length_but_rereads_after_a_change_and_never_hashes_otherwise() {
+        let (_t, p) = setup();
+        let good = b"the real bytes";
+        assert_eq!(
+            p.probe_object("objects/pr/none", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Missing
+        );
+        // Wrong length: replaced without reading.
+        p.write_atomic("objects/pr/obj", b"short", C).unwrap();
+        assert_eq!(
+            p.probe_object("objects/pr/obj", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Replace
+        );
+        // Right length, no history: trusted by length, not read.
+        p.write_atomic("objects/pr/same", b"corrupted!!!!!", C)
+            .unwrap();
+        assert_eq!(
+            p.probe_object("objects/pr/same", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Ok
+        );
+        // Written here: Ok without reading, and a changed copy of the same length is caught.
+        p.put_object_bytes("objects/pr/mine", good, sha(good), C)
+            .unwrap();
+        assert_eq!(
+            p.probe_object("objects/pr/mine", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Ok
+        );
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        std::fs::write(p.root.path().join("objects/pr/mine"), b"corrupted!!!!!").unwrap();
+        assert_eq!(
+            p.probe_object("objects/pr/mine", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Replace
         );
     }
 

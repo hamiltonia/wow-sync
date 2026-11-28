@@ -59,6 +59,8 @@ pub struct ObjectRef {
     pub kind: ObjectKind,
     /// SHA-256 of the object's bytes.
     pub expect: Sha256,
+    /// Length of the object's bytes; a provider copy of another length is replaced.
+    pub size: u64,
     pub source: ObjectSource,
 }
 
@@ -110,6 +112,7 @@ pub fn publish_objects<'a>(
                         rel: blob(group, &e.sha256),
                         kind: ObjectKind::Blob,
                         expect: e.sha256,
+                        size: e.size,
                         source: ObjectSource::Folder {
                             folder: f.name.clone(),
                             path: e.path.clone(),
@@ -127,6 +130,7 @@ pub fn publish_objects<'a>(
                     rel: tree_record(group, &tree),
                     kind: ObjectKind::Tree,
                     expect: sha256(&bytes),
+                    size: bytes.len() as u64,
                     source: ObjectSource::Bytes(bytes),
                 });
             }
