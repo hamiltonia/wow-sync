@@ -43,18 +43,18 @@ static SINK: OnceLock<Mutex<Sink>> = OnceLock::new();
 /// Makes the log show `label` (for example `<wow>`) wherever `path` appears. Later calls add
 /// folders; a folder changed in Settings keeps hiding its old location too.
 pub fn hide_root(path: &Path, label: &'static str) {
+    if let Some(m) = SINK.get() {
+        add_root(&mut lock(m).roots, path, label);
+    }
+}
+
+fn add_root(roots: &mut Vec<(String, &'static str)>, path: &Path, label: &'static str) {
     let p = path
         .to_string_lossy()
         .trim_end_matches(['\\', '/'])
         .to_string();
-    if p.len() < 3 {
-        return;
-    }
-    if let Some(m) = SINK.get() {
-        let mut s = lock(m);
-        if !s.roots.iter().any(|(r, _)| *r == p) {
-            s.roots.push((p, label));
-        }
+    if p.len() >= 3 && !roots.iter().any(|(r, _)| *r == p) {
+        roots.push((p, label));
     }
 }
 
@@ -62,15 +62,104 @@ pub fn hide_root(path: &Path, label: &'static str) {
 pub fn hide_roots(msg: &str, roots: &[(String, &'static str)]) -> String {
     let mut sorted: Vec<&(String, &'static str)> = roots.iter().collect();
     sorted.sort_by_key(|(r, _)| std::cmp::Reverse(r.len()));
-    let mut out = msg.to_string();
+    let mut chars: Vec<char> = msg.chars().collect();
     for (r, label) in sorted {
-        out = replace_ci(&out, r, label);
-        out = replace_ci(&out, &r.replace('\\', "/"), label);
+        let root: Vec<char> = r.chars().collect();
+        chars = replace_root(&chars, &root, label);
+    }
+    chars.into_iter().collect()
+}
+
+fn is_sep(c: char) -> bool {
+    c == '\\' || c == '/'
+}
+
+fn same_char(a: char, b: char) -> bool {
+    (is_sep(a) && is_sep(b)) || a == b || a.to_lowercase().eq(b.to_lowercase())
+}
+
+/// Replaces `root` (spaces and all) wherever it starts a path, ignoring letter case and slash
+/// style. It must end at a path boundary, so `D:\Games\WoW2` is not a match for `D:\Games\WoW`.
+fn replace_root(msg: &[char], root: &[char], label: &str) -> Vec<char> {
+    let mut out = Vec::with_capacity(msg.len());
+    let mut i = 0;
+    while i < msg.len() {
+        let end = i + root.len();
+        let hit = !root.is_empty()
+            && end <= msg.len()
+            && root
+                .iter()
+                .zip(&msg[i..end])
+                .all(|(a, b)| same_char(*a, *b))
+            && msg
+                .get(end)
+                .is_none_or(|c| !(c.is_alphanumeric() || *c == '_' || *c == '-'));
+        if hit {
+            out.extend(label.chars());
+            i = end;
+        } else {
+            out.push(msg[i]);
+            i += 1;
+        }
     }
     out
 }
 
-/// Any other absolute path (a drive letter or a network share) is shown as `<path>`.
+fn ends_segment(c: char) -> bool {
+    is_sep(c) || c.is_whitespace() || "\"'),;".contains(c)
+}
+
+/// Account, realm and character folders under `WTF\Account\` are shown as placeholders, so an
+/// error about a saved-settings file never names them.
+pub fn hide_wtf_names(msg: &str) -> String {
+    let c: Vec<char> = msg.chars().collect();
+    let lower: Vec<char> = c.iter().map(|x| x.to_ascii_lowercase()).collect();
+    let key: Vec<char> = "wtf?account?".chars().collect();
+    let mut out = String::with_capacity(msg.len());
+    let mut i = 0;
+    while i < c.len() {
+        let hit = (i == 0 || !c[i - 1].is_alphanumeric())
+            && i + key.len() <= c.len()
+            && key
+                .iter()
+                .zip(&lower[i..])
+                .all(|(k, l)| if *k == '?' { is_sep(*l) } else { k == l });
+        if !hit {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        out.extend(&c[i..i + key.len()]);
+        i += key.len();
+        for label in ["<account>", "<realm>", "<character>"] {
+            let start = i;
+            while i < c.len() && !ends_segment(c[i]) {
+                i += 1;
+            }
+            let seg: String = c[start..i].iter().collect();
+            if seg.is_empty() {
+                break;
+            }
+            if seg.eq_ignore_ascii_case("SavedVariables") {
+                out.push_str(&seg);
+                break;
+            }
+            out.push_str(label);
+            if i < c.len() && is_sep(c[i]) {
+                out.push(c[i]);
+                i += 1;
+            } else {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Any other absolute path (a drive letter or a network share) is shown as `<path>`, through
+/// to its end. A quoted path ends at its closing quote; otherwise it ends at a closing
+/// bracket that has no opening one inside the path, or at `: `, `; ` or `, ` (so a folder
+/// name with spaces is covered). If nothing bounds it, the rest of the line goes.
 pub fn hide_other_paths(msg: &str) -> String {
     let chars: Vec<char> = msg.chars().collect();
     let mut out = String::with_capacity(msg.len());
@@ -82,16 +171,40 @@ pub fn hide_other_paths(msg: &str) -> String {
             && matches!(chars.get(i + 2), Some('\\' | '/'));
         let share = chars[i] == '\\'
             && chars.get(i + 1) == Some(&'\\')
-            && (i == 0 || chars[i - 1].is_whitespace());
-        if drive || share {
-            while i < chars.len() && !chars[i].is_whitespace() && !"\"',;)".contains(chars[i]) {
-                i += 1;
-            }
-            out.push_str("<path>");
-        } else {
+            && (i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '\\'));
+        if !(drive || share) {
             out.push(chars[i]);
             i += 1;
+            continue;
         }
+        let quote = i
+            .checked_sub(1)
+            .map(|p| chars[p])
+            .filter(|q| "\"'".contains(*q));
+        let mut depth = 0usize;
+        while i < chars.len() {
+            let c = chars[i];
+            let next = chars.get(i + 1);
+            let bounded = match quote {
+                Some(q) => c == q,
+                None => {
+                    c == '"'
+                        || c == '\''
+                        || (c == ')' && depth == 0)
+                        || (":;,".contains(c) && next.is_none_or(|n| n.is_whitespace()))
+                }
+            };
+            if bounded {
+                break;
+            }
+            match c {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            i += 1;
+        }
+        out.push_str("<path>");
     }
     out
 }
@@ -199,7 +312,7 @@ pub fn format_line(unix: u64, pid: u32, level: Level, msg: &str, profile: Option
 
 /// The profile becomes `~`; any other absolute path becomes `<path>`.
 fn redact_all(msg: &str, profile: Option<&str>) -> String {
-    hide_other_paths(&redact(msg, profile))
+    hide_other_paths(&hide_wtf_names(&redact(msg, profile)))
 }
 
 /// Replaces the user-profile folder with `~`, in either slash style and any letter case.
@@ -332,6 +445,86 @@ mod tests {
             hide_other_paths("no paths: a:b 12:30"),
             "no paths: a:b 12:30"
         );
+    }
+
+    #[test]
+    fn paths_with_spaces_are_hidden_to_their_end() {
+        let roots = vec![(
+            "C:\\Program Files (x86)\\World of Warcraft".to_string(),
+            "<wow>",
+        )];
+        let m = hide_roots(
+            "bad c:/program files (X86)/world of warcraft\\_retail_ and C:\\Program Files (x86)\\World of Warcraft2",
+            &roots,
+        );
+        assert_eq!(
+            m,
+            "bad <wow>\\_retail_ and C:\\Program Files (x86)\\World of Warcraft2"
+        );
+        for msg in [
+            "cannot read \"D:\\My Games\\Retail Copy\\_retail_\" now",
+            "cannot read 'D:\\My Games\\Retail Copy' (busy)",
+            "failed at D:\\My Games (old)\\Retail Copy\\x.lua: locked",
+            "see (\\\\nas\\wow share\\x) and \"\\\\nas2\\a b\"",
+            "unbounded E:\\Some Where\\else",
+        ] {
+            let l = format_line(0, 1, Level::Warn, msg, None);
+            for leak in [
+                "Games",
+                "Retail",
+                "Copy",
+                "nas",
+                "wow share",
+                "a b",
+                "Where",
+                "else",
+            ] {
+                assert!(!l.contains(leak), "{leak} in {l}");
+            }
+            assert!(l.contains("<path>"), "{l}");
+        }
+        let l = format_line(
+            0,
+            1,
+            Level::Warn,
+            "failed at D:\\My Games (old)\\x.lua: locked",
+            None,
+        );
+        assert!(l.trim_end().ends_with("<path>: locked"), "{l}");
+    }
+
+    #[test]
+    fn a_folder_chosen_after_start_is_hidden_at_once() {
+        let mut roots = Vec::new();
+        add_root(&mut roots, Path::new("D:\\Old Games\\WoW"), "<wow>");
+        let before = "scan D:\\New Games\\WoW\\_retail_";
+        assert_eq!(hide_roots(before, &roots), before);
+        add_root(&mut roots, Path::new("D:\\New Games\\WoW\\"), "<wow>");
+        add_root(&mut roots, Path::new("D:\\New Games\\WoW"), "<wow>");
+        assert_eq!(roots.len(), 2);
+        assert_eq!(hide_roots(before, &roots), "scan <wow>\\_retail_");
+        assert_eq!(hide_roots("D:\\Old Games\\WoW\\x", &roots), "<wow>\\x");
+    }
+
+    #[test]
+    fn account_realm_and_character_folders_never_reach_the_log() {
+        let l = format_line(
+            0,
+            1,
+            Level::Error,
+            "sync cycle failed: FsError at <wow>\\_retail_\\WTF\\Account\\MYACC123\\Area52\\Thrall\\SavedVariables\\Foo.lua: locked; \
+             also x/wtf/account/OTHER/SavedVariables/Bar.lua and WTF\\Account\\Quoted\\x",
+            None,
+        );
+        for leak in ["MYACC123", "Area52", "Thrall", "OTHER", "Quoted"] {
+            assert!(!l.contains(leak), "{leak} in {l}");
+        }
+        assert!(
+            l.contains("WTF\\Account\\<account>\\<realm>\\<character>\\SavedVariables\\Foo.lua"),
+            "{l}"
+        );
+        assert!(l.contains("<account>/SavedVariables"), "{l}");
+        assert_eq!(hide_wtf_names("an Account of WTF"), "an Account of WTF");
     }
 
     #[test]

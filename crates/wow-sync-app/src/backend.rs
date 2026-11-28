@@ -460,6 +460,8 @@ fn handle_computer(
             save_target(&opts.state_dir, &t);
         }
         wow_sync_runtime::HashCache::prune_stale(&opts.state_dir, &cache_scope(&t));
+        crate::diag_log::hide_root(&t.install_root, "<wow>");
+        crate::diag_log::hide_root(&t.shared_root, "<provider>");
         s.set_read_ctl(read_ctl(&t));
         publish(shared, wake, |g| {
             g.shared_root = Some(t.shared_root.clone())
