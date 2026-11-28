@@ -209,6 +209,26 @@ Answers from an interactive review session with the orchestrator.
   with this decision. It includes publishing a `v0.2.0` GitHub pre-release
   after its gates pass.
 
+### D-34: Run-012 approved: visibility, prompt quit, settings after setup (2026-11-28)
+
+- **Owner direction (2026-11-28):** "approve run-012", given after the
+  diagnosis of the owner's v0.4.0 log and the proposed
+  [run-012 PLAN.md](runs/run-012/PLAN.md).
+- **Approved with the plan's defaults:**
+  - **Q12-1:** a content-addressed object already in the provider folder,
+    with a matching size, is not reread. A provider hash cache keyed by
+    size and mtime is the second check; readers still verify on apply.
+  - **Q12-2:** switching groups is done in the app, as leave plus guided
+    enrollment, with confirmation.
+  - **Q12-3:** the log view is a tab in Activity.
+  - **Q12-4:** `v0.4.1` is published as a pre-release when all gates pass,
+    without a further prompt.
+- There is no AIU ceiling; usage is tracked. Judgment calls go in
+  [run-012 DECISIONS-FOR-REVIEW.md](runs/run-012/DECISIONS-FOR-REVIEW.md).
+- **Limits that still hold:** SPEC and ACCEPTANCE are unchanged, as in
+  D-33. No write to the real Dropbox group or the owner's running
+  instances. The Dropbox storage redesign needs its own plan.
+
 ### D-33: WTF (add-on settings) sync; run-011 started autonomously (2026-11-24)
 
 - **Owner direction (2026-11-24):** "after you complete, I want you to get
@@ -607,3 +627,4 @@ phase D barrier.
 | 2026-11-23 | D-29 | Discovery on drives A–Z with a folder picker; sync unrecognised add-ons; SPEC R-03/R-05, A-47/A-48; run-007 4,000 AIU, plan approved | `8b0dee0` |
 | 2026-11-23 | D-30 | Setup inspection hang and stuck Quit on a second PC; run-008 approved with no AIU ceiling; `v0.3.1` | `ff938da` |
 | 2026-11-24 | D-31 | Live sync fixes (conflicting choices, click lag, headline, logging), hash cache with optional full check; run-009 approved with no AIU ceiling; `v0.3.2` | this commit |
+| 2026-11-28 | D-34 | Run-012 approved with defaults Q12-1..4: fast publish, progress, log tab, prompt quit, settings after setup; `v0.4.1` | this commit |

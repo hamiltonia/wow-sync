@@ -1,10 +1,8 @@
 # Run 012 plan (proposed): see what it's doing, quit promptly, settings after setup
 
-Status: **proposed, not approved.** No worker may start until the owner
-approves this plan (an owner decision row in
-[OWNER-DECISIONS.md](../../OWNER-DECISIONS.md)). The owner has said usage is
-unlimited; usage would be tracked in `USAGE.md`. Target: the `v0.4.1`
-Windows pre-release.
+Status: **approved (D-34, 2026-11-28)** with the defaults below. Packets
+are in [packets/](packets/). Usage is tracked in [USAGE.md](USAGE.md).
+Target: the `v0.4.1` Windows pre-release.
 
 ## Why: owner report, 2026-11-28 (RYZENFISH, v0.4.0)
 
