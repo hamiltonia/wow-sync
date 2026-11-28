@@ -66,6 +66,11 @@ pub fn state_dir() -> Option<PathBuf> {
     SINK.get().map(|m| lock(m).state.clone())
 }
 
+/// The file the app is writing its log to, once logging has started.
+pub fn current_path() -> Option<PathBuf> {
+    SINK.get().map(|m| lock(m).path.clone())
+}
+
 fn lock(m: &Mutex<Sink>) -> std::sync::MutexGuard<'_, Sink> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }

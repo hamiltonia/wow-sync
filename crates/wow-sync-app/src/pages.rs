@@ -1759,6 +1759,39 @@ impl Shell {
     fn activity(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let pal = self.pal();
         let mut col = self.body_col().child(self.heading("Activity", 1));
+        let mut tabs = div()
+            .id("tabs-activity")
+            .flex()
+            .gap(u(8.))
+            .role(Role::TabList)
+            .aria_label("Activity view");
+        for (i, l) in ["Changes", "Log"].iter().enumerate() {
+            let on = self.act_tab as usize == i;
+            let b = self
+                .rov_row(
+                    "acttab",
+                    i,
+                    2,
+                    &format!("acttab-{i}"),
+                    format!("{l}{}", if on { ", selected" } else { "" }),
+                    Act::SetActTab(i as u8),
+                    cx,
+                )
+                .role(Role::Tab)
+                .aria_selected(on)
+                .px(u(12.))
+                .h(u(34.))
+                .flex()
+                .items_center()
+                .rounded(u(6.))
+                .bg(rgb(if on { pal.selected } else { pal.surface }))
+                .child(SharedString::from(l.to_string()));
+            tabs = tabs.child(b);
+        }
+        col = col.child(tabs);
+        if self.act_tab == 1 {
+            return col.child(self.log_view(cx)).into_any_element();
+        }
         let labels = ["All", "Changes", "Problems"];
         let mut f = div()
             .id("filter-activity")
@@ -2510,7 +2543,11 @@ impl Shell {
         } else {
             self.btn_off(
                 "as-sync",
-                "Sync now",
+                if model::pass_running(&self.w) {
+                    "Syncing…"
+                } else {
+                    "Sync now"
+                },
                 "unavailable while paused or syncing",
                 cx,
             )

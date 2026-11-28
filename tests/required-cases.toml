@@ -2023,3 +2023,41 @@ tests = [
     "history_ui::tests::a_settings_row_names_whose_settings_changed",
 ]
 # <<< section: R11-app
+
+# >>> section: R12-app
+[[case]]
+id = "R12-app:quit-explains-itself-and-tray-is-stable"
+tier = "offline"
+tests = [
+    "model::tests::a_quit_in_setup_or_while_syncing_always_explains_itself",
+    "model::tests::quit_sheet_only_while_applying",
+    "model::tests::the_quit_sheet_names_the_step_being_finished",
+    "model::tests::tray_labels_change_text_not_item_count",
+    "model::tests::a_running_pass_never_reads_waiting_or_offers_sync_now",
+    "app::log_tests::the_quit_sheet_is_outside_the_scrolled_content",
+]
+
+[[case]]
+id = "R12-app:log-tab-tail-and-filter"
+tier = "offline"
+tests = [
+    "log_tail::tests::a_big_file_is_read_from_its_end_without_a_torn_first_line",
+    "log_tail::tests::a_missing_file_is_an_empty_log",
+    "log_tail::tests::a_rotated_log_is_followed_from_the_start_of_the_new_file",
+    "log_tail::tests::memory_is_bounded_to_the_newest_lines",
+    "log_tail::tests::only_new_bytes_are_read_and_a_half_line_waits_for_its_end",
+    "log_tail::tests::the_filter_keeps_warnings_and_errors_only",
+]
+
+[[case]]
+id = "R12-app:computer-and-group-confirmations"
+tier = "offline"
+tests = [
+    "computer_group::tests::a_game_file_change_is_blocked_while_wow_runs_and_a_dropbox_change_is_not",
+    "computer_group::tests::a_missing_group_is_said_plainly_and_cannot_be_confirmed",
+    "computer_group::tests::a_refused_wow_folder_shows_the_reason_and_no_confirm_button",
+    "computer_group::tests::a_result_notice_names_the_change",
+    "computer_group::tests::member_and_group_lines_read_plainly",
+    "computer_group::tests::switching_says_exactly_what_happens",
+]
+# <<< section: R12-app

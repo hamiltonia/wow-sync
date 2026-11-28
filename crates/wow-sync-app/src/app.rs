@@ -88,6 +88,13 @@ pub enum Act {
     TogglePause,
     SetFilter(Filter),
     SetActFilter(u8),
+    /// Activity tab: 0 Changes, 1 Log.
+    SetActTab(u8),
+    /// Log tab filter: 0 All, 1 Warnings and errors.
+    SetLogFilter(u8),
+    CopyLog,
+    OpenLogFile,
+    LogJumpToLatest,
     OpenAddon(String),
     OpenComputer(usize),
     OpenDecision(String),
@@ -190,14 +197,22 @@ pub enum Bk {
     Link,
 }
 
+/// The tray menu is built once. Its items keep their ids for the life of the app and only their
+/// text and enabled state change: a menu rebuilt while the popup is open (the headline changes
+/// with every progress step) drops the item being clicked, so the click is lost.
+pub struct TrayItems {
+    pub head: MenuItem,
+    pub open: MenuItem,
+    pub sync: MenuItem,
+    pub pause: MenuItem,
+    pub needs: MenuItem,
+    pub quit: MenuItem,
+}
+
 pub struct TrayState {
     pub icon: TrayIcon,
     pub key: String,
-    pub open: MenuId,
-    pub sync: MenuId,
-    pub pause: MenuId,
-    pub needs: Option<MenuId>,
-    pub quit: MenuId,
+    pub items: TrayItems,
 }
 
 pub struct Args {
@@ -235,12 +250,19 @@ pub struct Shell {
     pub app_version: String,
     pub closing_quits: bool,
     pub quit_pending: bool,
+    quit_started: Option<std::time::Instant>,
     pub page: Page,
     pub detail: Detail,
     pub detail_stack: Vec<(Page, Detail)>,
     pub focus_stack: Vec<String>,
     pub filter: Filter,
     pub act_filter: u8,
+    /// 0 is Changes, 1 is Log.
+    pub act_tab: u8,
+    pub log_filter: crate::log_tail::LogFilter,
+    pub log_follow: bool,
+    pub log_tail: crate::log_tail::LogTail,
+    log_polled: std::time::Instant,
     pub theme: ThemeChoice,
     pub system: Mode,
     pub sheet: Option<Sheet>,
@@ -348,12 +370,20 @@ impl Shell {
             app_version,
             closing_quits: false,
             quit_pending: false,
+            quit_started: None,
             page: Page::Overview,
             detail: Detail::None,
             detail_stack: Vec::new(),
             focus_stack: Vec::new(),
             filter: Filter::All,
             act_filter: 0,
+            act_tab: 0,
+            log_filter: crate::log_tail::LogFilter::All,
+            log_follow: true,
+            log_tail: crate::log_tail::LogTail::new(
+                crate::diag_log::current_path().unwrap_or_default(),
+            ),
+            log_polled: std::time::Instant::now(),
             theme,
             system: mode_of(window.appearance()),
             sheet: None,
@@ -434,6 +464,8 @@ impl Shell {
                 if this
                     .update(cx, |t, cx| {
                         t.pull(cx);
+                        t.quit_watch(cx);
+                        t.log_watch(cx);
                         for e in evs {
                             t.tray_event(e, cx);
                         }
@@ -473,6 +505,7 @@ impl Shell {
         self.focus_stack.clear();
         self.filter = Filter::All;
         self.act_filter = 0;
+        self.act_tab = 0;
         self.sheet = None;
         self.expanded.clear();
         self.rov.clear();
@@ -615,9 +648,41 @@ impl Shell {
             self.pending_focus = Some("@content".into());
         }
         if quit_ready && self.quit_pending {
+            log("quit: safe to stop, exiting");
             cx.quit();
         }
         cx.notify();
+    }
+
+    /// Reads new log bytes twice a second, and only while the Log tab is showing.
+    fn log_watch(&mut self, cx: &mut Context<Self>) {
+        let showing = self.visible && self.page == Page::Activity && self.act_tab == 1;
+        if showing
+            && self.detail == Detail::None
+            && self.log_polled.elapsed() >= Duration::from_millis(500)
+        {
+            self.log_polled = std::time::Instant::now();
+            if self.log_tail.poll() {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Quit still waiting after a second with nothing on screen saying why: say it.
+    fn quit_watch(&mut self, cx: &mut Context<Self>) {
+        if self.quit_pending
+            && self.sheet.is_none()
+            && self
+                .quit_started
+                .is_some_and(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            let t = model::quit_wait_text(&self.w);
+            log(&format!("quit: still waiting after 1 s, {t}"));
+            self.sheet_from = Some(self.opener.clone());
+            self.sheet = Some(Sheet::Quit(t));
+            self.show();
+            cx.notify();
+        }
     }
 
     /// A row whose check is running shows no earlier result, so it never offers Next on one.
@@ -801,6 +866,39 @@ impl Shell {
             }
             Act::SetFilter(f) => self.filter = f,
             Act::SetActFilter(f) => self.act_filter = f,
+            Act::SetActTab(t) => {
+                self.act_tab = t;
+                if t == 1 {
+                    self.log_follow = true;
+                    self.log_tail.poll();
+                }
+            }
+            Act::SetLogFilter(f) => {
+                self.log_filter = if f == 1 {
+                    crate::log_tail::LogFilter::WarningsAndErrors
+                } else {
+                    crate::log_tail::LogFilter::All
+                };
+                self.log_follow = true;
+            }
+            Act::LogJumpToLatest => self.log_follow = true,
+            Act::CopyLog => {
+                self.log_tail.poll();
+                let text = self.log_tail.copy_text(self.log_filter);
+                let n = text.lines().count();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                self.notice.show(
+                    self.page,
+                    format!("Copied {n} log line{}.", if n == 1 { "" } else { "s" }),
+                );
+            }
+            Act::OpenLogFile => {
+                if !win::reveal_file(self.log_tail.path()) {
+                    log_warn("could not open the log file");
+                    self.notice
+                        .show(self.page, "The log file could not be opened.");
+                }
+            }
             Act::OpenAddon(k) => self.open(Page::Addons, Detail::Addon(k)),
             Act::OpenComputer(i) => self.open(Page::Computers, Detail::Computer(i)),
             Act::OpenDecision(k) => self.open(Page::Needs, Detail::Decision(k)),
@@ -871,13 +969,15 @@ impl Shell {
                 self.closing_quits = true;
                 self.save_settings();
                 self.close_sheet();
-                self.begin_quit();
+                self.start_quit("quit from the close sheet", cx);
             }
             Act::SheetQuitWhenSafe => {
                 self.close_sheet();
-                self.begin_quit();
+                self.start_quit("quit when safe", cx);
             }
             Act::SheetKeepRunning => {
+                log("quit cancelled: keep running");
+                self.quit_started = None;
                 backend::lock(&self.shared)
                     .abort_reads
                     .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -942,6 +1042,9 @@ impl Shell {
     }
 
     fn begin_quit(&mut self) {
+        if !self.quit_pending {
+            self.quit_started = Some(std::time::Instant::now());
+        }
         self.quit_pending = true;
         backend::lock(&self.shared)
             .abort_reads
@@ -1034,18 +1137,27 @@ impl Shell {
     }
 
     fn request_quit(&mut self, cx: &mut Context<Self>) {
-        let setup_mode = !self.w.enrolled || self.setup.finished;
-        match model::quit_sheet_for(&self.w, setup_mode) {
+        self.start_quit("quit chosen", cx);
+    }
+
+    /// Every quit path ends here. The app either exits within a moment or shows, in the window
+    /// (shown first if it was hidden, in setup as well), what it is finishing.
+    fn start_quit(&mut self, source: &str, cx: &mut Context<Self>) {
+        log(&format!("quit requested ({source})"));
+        let setup_working = self.setup.working || self.setup.inspecting.is_some();
+        match model::quit_sheet_for(&self.w, setup_working) {
             Some(t) => {
-                self.sheet_from = Some(self.opener.clone());
+                log(&format!("quit: waiting, {t}"));
+                if self.sheet.is_none() {
+                    self.sheet_from = Some(self.opener.clone());
+                }
                 self.sheet = Some(Sheet::Quit(t));
                 self.show();
             }
-            None => {
-                self.begin_quit();
-                cx.notify();
-            }
+            None => log("quit: nothing is running, exiting"),
         }
+        self.begin_quit();
+        cx.notify();
     }
 
     /// Closes the window like the setup pages do: straight to the tray. The sheets are only drawn
@@ -1325,47 +1437,34 @@ impl Shell {
     fn tray_key(&self) -> String {
         let h = headline(&self.w);
         format!(
-            "{:?}|{}|{}|{}|{}",
+            "{:?}|{}|{:?}",
             model::tray_shape(&self.w),
             h.text,
-            self.w.is_paused(),
-            need_items(&self.w).len(),
-            self.w.busy.is_some()
+            model::tray_labels(&self.w)
         )
     }
 
-    fn menu_for(&self) -> (Menu, MenuId, MenuId, MenuId, Option<MenuId>, MenuId) {
-        let h = headline(&self.w);
+    fn menu_for(&self) -> (Menu, TrayItems) {
+        let l = model::tray_labels(&self.w);
         let menu = Menu::new();
-        let head = MenuItem::new(h.text.clone(), false, None);
+        let head = MenuItem::new(l.head.clone(), false, None);
         let open = MenuItem::new("Open WoW Sync", true, None);
-        let can_sync = self.w.enrolled && !self.w.is_paused() && self.w.busy.is_none();
-        let sync = MenuItem::new("Sync now", can_sync, None);
-        let pause = MenuItem::new(
-            if self.w.is_paused() {
-                "Resume syncing"
-            } else {
-                "Pause syncing"
-            },
-            self.w.enrolled,
-            None,
-        );
-        let n = need_items(&self.w).len();
-        let needs = (n > 0).then(|| MenuItem::new(format!("Needs attention ({n})…"), true, None));
+        let sync = MenuItem::new(l.sync.clone(), l.sync_on, None);
+        let pause = MenuItem::new(l.pause.clone(), l.pause_on, None);
+        let needs = MenuItem::new(l.needs.clone(), l.needs_on, None);
         let quit = MenuItem::new("Quit WoW Sync", true, None);
         let sep = PredefinedMenuItem::separator();
-        let _ = menu.append_items(&[&head, &open, &sync, &pause]);
-        if let Some(nm) = &needs {
-            let _ = menu.append(nm);
-        }
-        let _ = menu.append_items(&[&sep, &quit]);
+        let _ = menu.append_items(&[&head, &open, &sync, &pause, &needs, &sep, &quit]);
         (
             menu,
-            open.id().clone(),
-            sync.id().clone(),
-            pause.id().clone(),
-            needs.map(|n| n.id().clone()),
-            quit.id().clone(),
+            TrayItems {
+                head,
+                open,
+                sync,
+                pause,
+                needs,
+                quit,
+            },
         )
     }
 
@@ -1375,7 +1474,7 @@ impl Shell {
     }
 
     fn build_tray(&self, key: &str) -> Option<TrayState> {
-        let (menu, open, sync, pause, needs, quit) = self.menu_for();
+        let (menu, items) = self.menu_for();
         let icon = TrayIconBuilder::new()
             .with_tooltip(model::tray_tooltip(&self.w))
             .with_icon(self.tray_image())
@@ -1386,30 +1485,27 @@ impl Shell {
         Some(TrayState {
             icon,
             key: key.to_string(),
-            open,
-            sync,
-            pause,
-            needs,
-            quit,
+            items,
         })
     }
 
     fn refresh_tray(&mut self) {
         let key = self.tray_key();
         if self.tray.as_ref().map(|t| t.key != key).unwrap_or(false) {
-            let (menu, open, sync, pause, needs, quit) = self.menu_for();
+            let l = model::tray_labels(&self.w);
             let tip = model::tray_tooltip(&self.w);
             let img = self.tray_image();
             if let Some(t) = self.tray.as_mut() {
                 let _ = t.icon.set_icon(Some(img));
                 let _ = t.icon.set_tooltip(Some(tip.clone()));
-                t.icon.set_menu(Some(Box::new(menu)));
+                t.items.head.set_text(&l.head);
+                t.items.sync.set_text(&l.sync);
+                t.items.sync.set_enabled(l.sync_on);
+                t.items.pause.set_text(&l.pause);
+                t.items.pause.set_enabled(l.pause_on);
+                t.items.needs.set_text(&l.needs);
+                t.items.needs.set_enabled(l.needs_on);
                 t.key = key;
-                t.open = open;
-                t.sync = sync;
-                t.pause = pause;
-                t.needs = needs;
-                t.quit = quit;
                 // Progress text changes twice a second; the pump already logs each phase. The
                 // same tooltip is logged once, not on every pass.
                 if self.w.progress.is_none() {
@@ -1425,7 +1521,10 @@ impl Shell {
     }
 
     fn tray_event(&mut self, e: TrayEv, cx: &mut Context<Self>) {
-        let Some(t) = &self.tray else { return };
+        let Some(t) = &self.tray else {
+            log_warn("tray event ignored: there is no tray icon");
+            return;
+        };
         match e {
             TrayEv::Click => {
                 // Q-39: a left click (and a second instance's request) always opens the window.
@@ -1433,31 +1532,31 @@ impl Shell {
                 self.show();
             }
             TrayEv::Menu(id) => {
-                let item = if id == t.open {
-                    "open"
-                } else if id == t.sync {
-                    "sync now"
-                } else if id == t.pause {
-                    "pause or resume"
-                } else if Some(&id) == t.needs.as_ref() {
-                    "needs attention"
-                } else if id == t.quit {
-                    "quit"
+                let i = &t.items;
+                let item = if id == *i.open.id() {
+                    TrayItem::Open
+                } else if id == *i.sync.id() {
+                    TrayItem::Sync
+                } else if id == *i.pause.id() {
+                    TrayItem::Pause
+                } else if id == *i.needs.id() {
+                    TrayItem::Needs
+                } else if id == *i.quit.id() {
+                    TrayItem::Quit
                 } else {
-                    "unknown"
+                    TrayItem::Unknown
                 };
-                log(&format!("tray: {item}"));
-                if id == t.open {
-                    self.show();
-                } else if id == t.sync {
-                    self.sync_now(cx);
-                } else if id == t.pause {
-                    self.toggle_pause(cx);
-                } else if Some(&id) == t.needs.as_ref() {
-                    self.show();
-                    self.nav(Page::Needs);
-                } else if id == t.quit {
-                    self.request_quit(cx);
+                log(&format!("tray: {}", item.name()));
+                match item {
+                    TrayItem::Open => self.show(),
+                    TrayItem::Sync => self.sync_now(cx),
+                    TrayItem::Pause => self.toggle_pause(cx),
+                    TrayItem::Needs => {
+                        self.show();
+                        self.nav(Page::Needs);
+                    }
+                    TrayItem::Quit => self.request_quit(cx),
+                    TrayItem::Unknown => log_warn("tray: a menu item this version does not know"),
                 }
             }
         }
@@ -1692,7 +1791,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let horizontal = matches!(group, "filter" | "theme" | "actfilter");
+        let horizontal = matches!(
+            group,
+            "filter" | "theme" | "actfilter" | "acttab" | "logfilter"
+        );
         let keys = self.rov_keys.get(group).cloned().unwrap_or_default();
         let n = keys.len();
         if n == 0 {
@@ -1786,6 +1888,29 @@ enum TrayEv {
     Menu(MenuId),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TrayItem {
+    Open,
+    Sync,
+    Pause,
+    Needs,
+    Quit,
+    Unknown,
+}
+
+impl TrayItem {
+    fn name(self) -> &'static str {
+        match self {
+            TrayItem::Open => "open",
+            TrayItem::Sync => "sync now",
+            TrayItem::Pause => "pause or resume",
+            TrayItem::Needs => "needs attention",
+            TrayItem::Quit => "quit",
+            TrayItem::Unknown => "unknown",
+        }
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vs = window.viewport_size();
@@ -1839,11 +1964,17 @@ impl Render for Shell {
         self.capture_first = false;
 
         let body: AnyElement = if setup_mode || !self.loaded {
+            let setup_sheet = if self.loaded && matches!(self.sheet, Some(Sheet::Quit(_))) {
+                self.sheet_view(cx)
+            } else {
+                None
+            };
             div()
                 .size_full()
                 .flex()
                 .flex_col()
                 .child(content)
+                .children(setup_sheet)
                 .into_any_element()
         } else {
             let header = self.header_view(cx);
@@ -2366,21 +2497,28 @@ impl Shell {
     fn sheet_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pal = self.pal();
         let sheet = self.sheet.clone()?;
+        let waiting = self.quit_pending && matches!(sheet, Sheet::Quit(_));
+        let live = model::sheet_quit_text(&self.w);
         let (msg, first, other) = match &sheet {
             Sheet::FirstClose => (
                 "WoW Sync keeps running in the tray and keeps your add-ons in sync. To stop it, choose Quit WoW Sync from the tray menu.".to_string(),
                 ("Hide window", Act::SheetHide),
-                ("Quit WoW Sync", Act::SheetQuit),
+                Some(("Quit WoW Sync", Act::SheetQuit)),
+            ),
+            Sheet::Quit(t) if waiting => (
+                live.unwrap_or_else(|| t.clone()),
+                ("Keep running", Act::SheetKeepRunning),
+                None,
             ),
             Sheet::Quit(t) => (
                 t.clone(),
                 ("Quit when safe", Act::SheetQuitWhenSafe),
-                ("Keep running", Act::SheetKeepRunning),
+                Some(("Keep running", Act::SheetKeepRunning)),
             ),
         };
         self.in_sheet = true;
         let a = self.btn("sheet-default", first.0, Bk::Primary, first.1, cx);
-        let b = self.btn("sheet-other", other.0, Bk::Secondary, other.1, cx);
+        let b = other.map(|o| self.btn("sheet-other", o.0, Bk::Secondary, o.1, cx));
         self.in_sheet = false;
         Some(
             div()
@@ -2397,7 +2535,7 @@ impl Shell {
                 .gap(u(16.))
                 .child(div().flex_1().min_w_0().child(SharedString::from(msg)))
                 .child(a)
-                .child(b)
+                .children(b)
                 .into_any_element(),
         )
     }
