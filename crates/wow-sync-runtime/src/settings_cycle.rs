@@ -948,6 +948,41 @@ pub fn settings_snapshot(
     }
 }
 
+/// The saved settings of a game folder this computer just switched to must not reach the group
+/// unasked (F-2). While a choice is pending the settings cycle neither captures, publishes nor
+/// applies for this computer; the owner's choice is recorded here.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SourceState {
+    pub since_unix_ms: u64,
+    pub folder: String,
+    /// `Some(true)`: push this folder's settings once; `None`: no choice yet.
+    #[serde(default)]
+    pub push_once: Option<bool>,
+}
+
+fn source_name(group: &GroupId) -> String {
+    format!("settings-source-{group}.json")
+}
+
+pub fn load_source(state: &LocalState, group: &GroupId) -> Option<SourceState> {
+    state
+        .read(&source_name(group), LOCAL_LIMIT as u64)
+        .ok()
+        .flatten()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+pub fn save_source(state: &LocalState, group: &GroupId, s: &SourceState) -> Result<(), FsError> {
+    state.write_atomic(
+        &source_name(group),
+        &serde_json::to_vec(s).expect("plain data serializes"),
+    )
+}
+
+pub fn clear_source(state: &LocalState, group: &GroupId) -> Result<(), FsError> {
+    state.remove(&source_name(group))
+}
+
 fn use_shared_name(group: &GroupId) -> String {
     format!("settings-use-shared-{group}.json")
 }
@@ -1067,6 +1102,11 @@ pub(crate) fn settings_cycle(plane: &mut Plane, a: &StepArgs, next_seq: &mut u64
     if !local.consent {
         return out;
     }
+    let source = load_source(a.state, a.group);
+    if source.as_ref().is_some_and(|s| s.push_once.is_none()) {
+        return out;
+    }
+    let push_once = source.is_some();
     let included: BTreeSet<String> = local.included_accounts.iter().cloned().collect();
     let derived = derive(&plane.ledger, a.group, &plane.members);
     let heads = policy_heads(&plane.ledger, &derived);
@@ -1256,6 +1296,14 @@ pub(crate) fn settings_cycle(plane: &mut Plane, a: &StepArgs, next_seq: &mut u64
         let paused = local.paused_all || local.paused_folders.contains(&unit.folder);
         dirty = true;
 
+        // An explicit "push this folder" is the owner's choice: this folder's changed settings
+        // publish in this pass, inside an epoch that is clean from here on.
+        if push_once && is_authority {
+            local.units[li].authority_since.get_or_insert(0);
+            eps[ei].epoch_clean = true;
+            let since = local.units[li].authority_since.unwrap_or(0);
+            eps[ei].capture_seq = eps[ei].capture_seq.max(since + 1);
+        }
         // Becoming the authority starts a new epoch: the activation capture never publishes.
         // Becoming master publishes nothing by itself (design §5.2, Q-75): sharing is the
         // explicit "Share these now" / per-add-on share.
@@ -1581,6 +1629,9 @@ pub(crate) fn settings_cycle(plane: &mut Plane, a: &StepArgs, next_seq: &mut u64
     if dirty {
         let _ = save_local(a.state, a.group, &local);
         let _ = epochs.save(&eps);
+    }
+    if push_once {
+        let _ = clear_source(a.state, a.group);
     }
     if written {
         let _ = plane.save(a.state);

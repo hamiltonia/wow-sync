@@ -9227,6 +9227,202 @@ mod tests {
         }
     }
 
+    mod review_fixes {
+        use super::*;
+        use crate::service::SettingsSourceChoice;
+
+        fn blob_path(lab: &Lab, g: &GroupId, content: &[u8]) -> PathBuf {
+            provider_file(lab, &layout::blob(g, &sha256(content)))
+        }
+
+        #[test]
+        fn a_same_size_corrupt_object_is_repaired_by_the_next_publish_and_the_peer_converges() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            let mut b = lab.pc("b");
+            a.addon("Alpha", "alpha-v1");
+            let g = a.create();
+            synced(&mut a);
+            let blob = blob_path(&lab, &g, b"alpha-v1");
+            let mtime = std::fs::metadata(&blob).unwrap().modified().unwrap();
+            // Same length, older mtime kept: nothing about its stat changed.
+            std::fs::write(&blob, b"alpha-v2").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&blob)
+                .unwrap()
+                .set_modified(mtime)
+                .unwrap();
+            // A restart with no remembered checks must not trust the object by its length.
+            wow_sync_adapters::provider::forget_verified_for_tests();
+            let _ = std::fs::remove_file(a.cfg.state_dir.join("provider-verified.txt"));
+            a.restart();
+            a.addon("Beta", "beta-v1");
+            synced(&mut a);
+            assert_eq!(std::fs::read(&blob).unwrap(), b"alpha-v1", "repaired");
+            b.join(&g);
+            synced(&mut b);
+            assert_eq!(b.read("Alpha/main.lua").as_deref(), Some("alpha-v1"));
+        }
+
+        #[test]
+        fn a_remembered_object_that_was_not_checked_for_days_is_hashed_again() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            let mut b = lab.pc("b");
+            a.addon("Alpha", "alpha-v1");
+            let g = a.create();
+            synced(&mut a);
+            a.addon("Beta", "beta-v1");
+            synced(&mut a);
+            let blob = blob_path(&lab, &g, b"alpha-v1");
+            let mtime = std::fs::metadata(&blob).unwrap().modified().unwrap();
+            std::fs::write(&blob, b"alpha-v2").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&blob)
+                .unwrap()
+                .set_modified(mtime)
+                .unwrap();
+            wow_sync_adapters::provider::age_verified_for_tests(
+                &lab.shared.join("WoWSync"),
+                4 * 24 * 3600 * 1000,
+            );
+            a.addon("Gamma", "gamma-v1");
+            synced(&mut a);
+            assert_eq!(std::fs::read(&blob).unwrap(), b"alpha-v1", "repaired");
+            b.join(&g);
+            synced(&mut b);
+            assert_eq!(b.read("Alpha/main.lua").as_deref(), Some("alpha-v1"));
+        }
+
+        fn moved_pc(lab: &Lab) -> Pc {
+            let moved = lab.pc("moved");
+            std::fs::create_dir_all(moved.install.variant_dir.join("WTF/Account/ACC")).unwrap();
+            moved.addon_with("Alpha", "alpha-v1", SV_TOC);
+            write_wtf(&moved, "Alpha", "AlphaDB = { OLD_BACKUP = true }\n");
+            moved
+        }
+
+        fn change_to(pc: &Pc) -> WowFolderChange {
+            WowFolderChange {
+                install_root: pc.install.root.clone(),
+                variant_folder: "_forever_".into(),
+                identity_confirmed: false,
+                scope_confirmed: false,
+                digest: None,
+            }
+        }
+
+        /// The master moves to a folder whose settings differ from the group's.
+        fn master_moved() -> (Lab, Pc, Pc) {
+            let lab = Lab::new();
+            let (mut a, mut b, _g) = settings_pair(&lab, true, Some(1 << 20));
+            write_wtf(&a, "Alpha", "AlphaDB = { v = 1 }\n");
+            synced(&mut a);
+            write_wtf(&a, "Alpha", "AlphaDB = { v = 2 }\n");
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n")
+            );
+            let moved = moved_pc(&lab);
+            let cfg = a.svc.change_wow_folder(&change_to(&moved)).unwrap();
+            a.cfg = cfg;
+            a.restart();
+            // `a` now looks at the moved folder.
+            a.install = moved.install;
+            (lab, a, b)
+        }
+
+        #[test]
+        fn after_a_folder_change_the_master_publishes_no_settings_until_a_choice_is_made() {
+            let (_lab, mut a, mut b) = master_moved();
+            assert!(a.svc.settings_source_pending().is_some());
+            synced(&mut a);
+            synced(&mut b);
+            synced(&mut a);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n"),
+                "the new folder's settings did not reach the group"
+            );
+            assert!(a
+                .svc
+                .command(Command::ShareSettingsNow { units: vec![] })
+                .is_err());
+            assert!(a.svc.settings_source_pending().is_some());
+        }
+
+        #[test]
+        fn keeping_the_groups_settings_applies_them_here_and_keeps_the_local_copy() {
+            let (_lab, mut a, mut b) = master_moved();
+            a.svc
+                .resolve_settings_source(SettingsSourceChoice::KeepGroupSettings)
+                .unwrap();
+            assert!(a.svc.settings_source_pending().is_none());
+            synced(&mut a);
+            synced(&mut b);
+            synced(&mut a);
+            assert_eq!(
+                read_wtf(&a, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n")
+            );
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n")
+            );
+            assert!(
+                settings_recovery_holds(&a, "OLD_BACKUP = true"),
+                "the displaced local settings are kept for recovery"
+            );
+        }
+
+        #[test]
+        fn pushing_this_folder_is_an_explicit_choice_that_reaches_the_group() {
+            let (_lab, mut a, mut b) = master_moved();
+            a.svc
+                .resolve_settings_source(SettingsSourceChoice::PushThisFolder)
+                .unwrap();
+            assert!(a.svc.settings_source_pending().is_none());
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { OLD_BACKUP = true }\n")
+            );
+        }
+
+        struct RunningUnder(PathBuf);
+
+        impl ActivitySource for RunningUnder {
+            fn observe(&mut self, p: &Path) -> Activity {
+                if p.starts_with(&self.0) {
+                    Activity::Running { pids: vec![1] }
+                } else {
+                    Activity::NotRunning
+                }
+            }
+        }
+
+        #[test]
+        fn a_folder_change_is_refused_while_the_game_runs_from_the_new_folder() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            a.addon("Alpha", "alpha-v1");
+            a.create();
+            synced(&mut a);
+            let other = lab.pc("other");
+            other.addon("Alpha", "alpha-v1");
+            let src = RunningUnder(other.install.root.clone());
+            a.svc = SliceService::with_activity(a.cfg.clone(), Box::new(src)).unwrap();
+            let before = a.svc.config().install_root.clone();
+            assert!(a.svc.change_wow_folder(&change_to(&other)).is_err());
+            assert_eq!(a.svc.config().install_root, before);
+        }
+    }
+
     mod prompt_quit {
         use super::*;
         use std::sync::atomic::{AtomicUsize, Ordering};

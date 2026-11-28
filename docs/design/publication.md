@@ -136,12 +136,19 @@ Changing either format is a schema major change.
    The core default (`exec::check_object`) still re-hashes. The real publisher
    relaxes M-05 (D-34 Q12-1, run 12): `PublishEffects::check_published` asks the
    provider adapter's `probe_object`, which reads no bytes. A copy of the wrong
-   length is `Corrupt` (replaced); a copy this process wrote or hashed is
-   `VerifiedOk` while its length and mtime are unchanged and is re-hashed once
-   if either differs; a copy of the right length with no history is trusted.
+   length is `Corrupt` (replaced); a copy this machine hashed is `VerifiedOk`
+   only while its length and mtime are unchanged and the hash is under three
+   days old; every other copy (no history, changed, or aged) is hashed in
+   full and a mismatch is `Corrupt` and re-uploaded (review F-1: a same-size
+   corrupt copy is never trusted by length). The remembered checks are kept
+   in the state folder (`provider-verified.txt`, keyed by provider root,
+   path, size, mtime and when hashed) so a restart does not hash everything
+   again; aged entries are re-hashed within a budget of 256 MiB per hour.
+   A copy damaged while keeping size and mtime right after a check is found
+   by that rolling re-check, not at once.
    Every blob's hash is still verified when another computer applies it, so a
    corrupt provider copy is refused there and never installed. The cache is
-   in-process and bounded (200,000 entries, cleared when full).
+   bounded (200,000 entries; the oldest tenth is dropped when full).
 3. Upload every blob not `VerifiedOk`: copy the **source file** to a temp
    file in the provider folder, hash the temp file, and only if it equals the
    expected hash rename it over the object path (`put_object`) (content-addressed, so

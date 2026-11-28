@@ -54,8 +54,9 @@ pub use rollback_flow::{RollbackOutcome, RollbackOutcomeKind, RollbackRefusal};
 pub use service::{
     AppliedLine, ComputerInfo, EnrollPreview, EnrollRequest, GroupInfo, GroupListing, HashCache,
     Interrupt, JoinChoice, MemberInfo, PackageLine, PreviewKind, ProviderFolderCheck,
-    ReconfirmRequest, ScanCtl, ServiceConfig, ServiceError, SliceService, StatusSnapshot,
-    SwitchRequest, SyncReport, WowFolderChange, WowFolderCheck,
+    ReconfirmRequest, ScanCtl, ServiceConfig, ServiceError, SettingsSourceChoice,
+    SettingsSourcePending, SliceService, StatusSnapshot, SwitchRequest, SyncReport,
+    WowFolderChange, WowFolderCheck,
 };
 pub use settings_cycle::{
     HeadChoice, HeadKind, PausedFolder, RecoveryCopy, RecoveryKind, SettingsHistoryEntry,
