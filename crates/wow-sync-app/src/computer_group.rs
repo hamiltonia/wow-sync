@@ -390,6 +390,109 @@ pub fn group_line(g: &GroupRow) -> String {
     }
 }
 
+/// The settings-source choice that follows a WoW folder change on the settings master. It never
+/// names the folder: a path does not belong in a card the owner may screenshot or copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceCard {
+    pub title: String,
+    pub lines: Vec<String>,
+    pub keep_label: String,
+    pub push_label: String,
+    /// Shown only after "push" was asked for; the second, explicit step.
+    pub push_confirm_title: String,
+    pub push_confirm_lines: Vec<String>,
+    pub push_confirm_label: String,
+}
+
+pub fn source_card() -> SourceCard {
+    SourceCard {
+        title: "Which settings should this computer use?".into(),
+        lines: vec![
+            "You changed this computer's WoW folder, and this computer decides saved \
+             settings for the group. The new WoW folder has its own saved settings, which may \
+             differ from the group's."
+                .into(),
+            "Settings sync is paused on this computer until you choose. Add-on sync is not \
+             affected."
+                .into(),
+            "Recommended: use the group's settings. They are applied here, and the new WoW \
+             folder's own settings are kept as recovery copies."
+                .into(),
+            "Other option: share the new WoW folder's settings. They replace the group's \
+             settings on every computer."
+                .into(),
+        ],
+        keep_label: "Use the group's settings (recommended)".into(),
+        push_label: "Share the new WoW folder's settings…".into(),
+        push_confirm_title: "Replace the group's settings with the new WoW folder's?".into(),
+        push_confirm_lines: vec![
+            "Every computer in the group will receive the new WoW folder's saved settings \
+             on its next sync. Each computer keeps recovery copies of what it had."
+                .into(),
+            "This is the only time they are shared; later changes follow the normal rules.".into(),
+        ],
+        push_confirm_label: "Replace the group's settings".into(),
+    }
+}
+
+pub fn source_result_notice(ok: bool, detail: &str) -> String {
+    if ok {
+        format!("Settings choice saved: {detail}")
+    } else {
+        format!("The settings choice did not work. {detail}")
+    }
+}
+
+#[cfg(test)]
+mod source_card_tests {
+    use super::*;
+
+    fn all_text(c: &SourceCard) -> String {
+        let mut t = vec![
+            c.title.clone(),
+            c.keep_label.clone(),
+            c.push_label.clone(),
+            c.push_confirm_title.clone(),
+            c.push_confirm_label.clone(),
+        ];
+        t.extend(c.lines.clone());
+        t.extend(c.push_confirm_lines.clone());
+        t.join("\n")
+    }
+
+    #[test]
+    fn card_pauses_recommends_keep_and_never_shows_a_path() {
+        let c = source_card();
+        let t = all_text(&c);
+        assert!(c
+            .lines
+            .iter()
+            .any(|l| l.contains("Settings sync is paused")));
+        assert!(c.keep_label.contains("recommended"));
+        assert!(!c.push_label.contains("recommended"));
+        assert!(c.lines.iter().any(|l| l.contains("recovery copies")));
+        assert!(
+            !t.contains('\\') && !t.contains(":/") && !t.contains("C:"),
+            "{t}"
+        );
+        assert!(t.contains("new WoW folder"));
+    }
+
+    #[test]
+    fn pushing_is_a_second_explicit_step_that_names_every_computer() {
+        let c = source_card();
+        assert_ne!(c.push_label, c.push_confirm_label);
+        assert!(c.push_confirm_lines.join(" ").contains("Every computer"));
+        assert!(c.lines.join(" ").contains("every computer"));
+    }
+
+    #[test]
+    fn source_notice_is_plain_either_way() {
+        assert!(source_result_notice(true, "done").contains("done"));
+        assert!(source_result_notice(false, "no").contains("did not work"));
+    }
+}
+
 /// The notice shown once an operation has finished.
 pub fn result_notice(c: &Change, ok: bool, detail: &str) -> String {
     let what = match c {

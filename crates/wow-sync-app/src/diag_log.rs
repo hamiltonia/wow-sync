@@ -34,9 +34,67 @@ struct Sink {
     path: PathBuf,
     state: PathBuf,
     profile: Option<String>,
+    /// Folders the person chose, with the word the log shows instead.
+    roots: Vec<(String, &'static str)>,
 }
 
 static SINK: OnceLock<Mutex<Sink>> = OnceLock::new();
+
+/// Makes the log show `label` (for example `<wow>`) wherever `path` appears. Later calls add
+/// folders; a folder changed in Settings keeps hiding its old location too.
+pub fn hide_root(path: &Path, label: &'static str) {
+    let p = path
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_string();
+    if p.len() < 3 {
+        return;
+    }
+    if let Some(m) = SINK.get() {
+        let mut s = lock(m);
+        if !s.roots.iter().any(|(r, _)| *r == p) {
+            s.roots.push((p, label));
+        }
+    }
+}
+
+/// Replaces each chosen folder with its label, in either slash style and any letter case.
+pub fn hide_roots(msg: &str, roots: &[(String, &'static str)]) -> String {
+    let mut sorted: Vec<&(String, &'static str)> = roots.iter().collect();
+    sorted.sort_by_key(|(r, _)| std::cmp::Reverse(r.len()));
+    let mut out = msg.to_string();
+    for (r, label) in sorted {
+        out = replace_ci(&out, r, label);
+        out = replace_ci(&out, &r.replace('\\', "/"), label);
+    }
+    out
+}
+
+/// Any other absolute path (a drive letter or a network share) is shown as `<path>`.
+pub fn hide_other_paths(msg: &str) -> String {
+    let chars: Vec<char> = msg.chars().collect();
+    let mut out = String::with_capacity(msg.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let drive = chars[i].is_ascii_alphabetic()
+            && (i == 0 || !chars[i - 1].is_alphanumeric())
+            && chars.get(i + 1) == Some(&':')
+            && matches!(chars.get(i + 2), Some('\\' | '/'));
+        let share = chars[i] == '\\'
+            && chars.get(i + 1) == Some(&'\\')
+            && (i == 0 || chars[i - 1].is_whitespace());
+        if drive || share {
+            while i < chars.len() && !chars[i].is_whitespace() && !"\"',;)".contains(chars[i]) {
+                i += 1;
+            }
+            out.push_str("<path>");
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
 
 /// Where the log goes: `WOWSYNC_LOG` when set, otherwise `<state>\logs\wow-sync.log`.
 pub fn log_path(state: &Path, env: Option<&str>) -> PathBuf {
@@ -58,6 +116,7 @@ pub fn init(state: &Path) {
         path,
         state: state.to_path_buf(),
         profile,
+        roots: Vec::new(),
     }));
 }
 
@@ -79,7 +138,8 @@ pub fn write(level: Level, msg: &str) {
     match SINK.get() {
         Some(m) => {
             let s = lock(m);
-            append(&s.path, s.profile.as_deref(), level, msg);
+            let msg = hide_roots(msg, &s.roots);
+            append(&s.path, s.profile.as_deref(), level, &msg);
         }
         None => {
             // Before `init` only an explicit override is honoured.
@@ -133,8 +193,13 @@ pub fn format_line(unix: u64, pid: u32, level: Level, msg: &str, profile: Option
         "{} pid={pid} {} {}\n",
         utc(unix),
         level.word(),
-        redact(&flat, profile)
+        redact_all(&flat, profile)
     )
+}
+
+/// The profile becomes `~`; any other absolute path becomes `<path>`.
+fn redact_all(msg: &str, profile: Option<&str>) -> String {
+    hide_other_paths(&redact(msg, profile))
 }
 
 /// Replaces the user-profile folder with `~`, in either slash style and any letter case.
@@ -241,6 +306,32 @@ mod tests {
         assert_eq!(redact("D:\\Games", p), "D:\\Games");
         assert_eq!(redact("keep", None), "keep");
         assert_eq!(redact("keep", Some("")), "keep");
+    }
+
+    #[test]
+    fn chosen_folders_and_other_absolute_paths_never_reach_the_log() {
+        let roots = vec![
+            ("D:\\Games\\World of Warcraft".to_string(), "<wow>"),
+            ("E:\\Sync\\WoW".to_string(), "<provider>"),
+        ];
+        let m = hide_roots(
+            "checking d:/games/world of warcraft/_retail_ and E:\\Sync\\WoW\\groups",
+            &roots,
+        );
+        assert_eq!(m, "checking <wow>/_retail_ and <provider>\\groups");
+        let line = format_line(
+            0,
+            1,
+            Level::Warn,
+            "X:\\Other Place\\_retail_ is not a game folder; \\\\nas\\share\\wow too",
+            None,
+        );
+        assert!(!line.contains("X:") && !line.contains("nas"), "{line}");
+        assert!(line.contains("<path>"), "{line}");
+        assert_eq!(
+            hide_other_paths("no paths: a:b 12:30"),
+            "no paths: a:b 12:30"
+        );
     }
 
     #[test]

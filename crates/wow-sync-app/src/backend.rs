@@ -48,6 +48,22 @@ pub enum Cmd {
     Computer(ComputerCmd),
 }
 
+impl Cmd {
+    /// Whether the command should make a running pass stop at its next safe point. Reads that
+    /// only look things up must not: opening a settings page would otherwise cut an apply short
+    /// after every package. Only Quit sets `abort_reads`.
+    pub fn interrupts_pass(&self) -> bool {
+        !matches!(
+            self,
+            Cmd::SyncNow
+                | Cmd::QuitWhenSafe
+                | Cmd::Computer(
+                    ComputerCmd::Refresh | ComputerCmd::CheckWow(_) | ComputerCmd::CheckProvider(_)
+                )
+        )
+    }
+}
+
 /// The outcome of the last group command, with a counter so a screen shows each result once.
 #[derive(Clone, Debug)]
 pub struct GroupResult {
@@ -229,6 +245,9 @@ pub struct Shared {
     pub progress_hub: Option<wow_sync_runtime::ProgressHub>,
     /// What the Settings "Computer and group" section shows, and the answers it waits for.
     pub computer: ComputerShared,
+    /// A settings-source choice waiting for the person (after the settings master's WoW folder
+    /// changed). Settings sync is paused until it is made.
+    pub settings_source: Option<wow_sync_runtime::SettingsSourcePending>,
 }
 
 /// A change made from the "Computer and group" section.
@@ -237,6 +256,7 @@ pub enum ComputerChange {
     WowFolder,
     ProviderFolder,
     SwitchGroup,
+    SettingsSource,
 }
 
 /// The result of the last change, with a counter so it shows once.
@@ -267,6 +287,7 @@ pub enum ComputerCmd {
     CheckProvider(PathBuf),
     ChangeProvider(PathBuf),
     Switch(wow_sync_runtime::SwitchRequest),
+    ResolveSource(wow_sync_runtime::SettingsSourceChoice),
 }
 
 impl Shared {
@@ -492,6 +513,20 @@ fn handle_computer(
                 false
             }
         },
+        ComputerCmd::ResolveSource(choice) => match s.resolve_settings_source(choice) {
+            Ok(d) => {
+                publish(shared, wake, |g| g.settings_source = None);
+                finish(Ch::SettingsSource, Ok(d), shared);
+                true
+            }
+            Err(e) => {
+                finish(Ch::SettingsSource, Err(humane(&e)), shared);
+                publish(shared, wake, |g| {
+                    g.settings_source = s.settings_source_pending()
+                });
+                false
+            }
+        },
         ComputerCmd::Switch(req) => match s.switch_group(&req) {
             Ok(_) => {
                 read_info(s, shared, wake);
@@ -709,8 +744,10 @@ fn refresh_with(
     let (pause, act, settings) = (svc.pause_state(), svc.activity_log(300), svc.app_settings());
     let history = svc.history(300);
     let toggles = svc.toggles();
+    let source = svc.settings_source_pending();
     publish(shared, wake, |g| {
         g.started = true;
+        g.settings_source = source;
         g.toggles = toggles;
         g.snapshot = st;
         g.decisions = decisions;
@@ -1021,6 +1058,8 @@ fn run(
     };
     let open = |t: &Target| -> Result<SliceService, wow_sync_runtime::ServiceError> {
         let mut s = open_service(config_for(&opts, t), os_attach(&opts))?;
+        crate::diag_log::hide_root(&t.install_root, "<wow>");
+        crate::diag_log::hide_root(&t.shared_root, "<provider>");
         // Every service, however it is opened, gets the hash cache, quit cancel and command
         // interrupt.
         s.set_read_ctl(read_ctl(t));
@@ -1501,6 +1540,16 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looking_things_up_never_interrupts_a_running_pass() {
+        assert!(!Cmd::Computer(ComputerCmd::Refresh).interrupts_pass());
+        assert!(!Cmd::Computer(ComputerCmd::CheckProvider(PathBuf::from("x"))).interrupts_pass());
+        assert!(!Cmd::SyncNow.interrupts_pass());
+        assert!(!Cmd::QuitWhenSafe.interrupts_pass());
+        assert!(Cmd::Pause.interrupts_pass());
+        assert!(Cmd::Computer(ComputerCmd::ChangeProvider(PathBuf::from("x"))).interrupts_pass());
+    }
 
     fn lab_backend(tag: &str) -> (PathBuf, SharedState, Sender<Cmd>, Target) {
         let base = std::env::temp_dir().join(format!("wowsync-r8-{tag}-{}", std::process::id()));
