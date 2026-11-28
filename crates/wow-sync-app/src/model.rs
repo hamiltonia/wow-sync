@@ -2186,11 +2186,11 @@ mod tests {
         let mut w = enrolled();
         w.busy = Some(Busy::Syncing { done: 0, total: 0 });
         w.progress = Some(crate::progress_ui::ProgressView {
-            text: "Publishing changes: 20 of 64".into(),
+            text: "Publishing ElvUI: 20 of 64 files".into(),
             ..Default::default()
         });
         let t = quit_sheet_for(&w, false).unwrap();
-        assert!(t.contains("Publishing changes: 20 of 64"), "{t}");
+        assert!(t.contains("Publishing ElvUI: 20 of 64 files"), "{t}");
         assert!(t.contains("close when it's safe"), "{t}");
     }
 

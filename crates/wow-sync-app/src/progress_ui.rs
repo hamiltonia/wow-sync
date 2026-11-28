@@ -133,12 +133,26 @@ pub fn text(e: &ProgressEvent) -> Option<String> {
             (None, n) if n > 1 => format!("Removing {}", plural(n, "add-on", "add-ons")),
             (None, _) => "Removing add-ons".into(),
         },
-        Phase::Publishing if e.items_total > 0 => format!(
-            "Publishing changes: {} of {}",
-            group_digits(e.items_done),
-            group_digits(e.items_total)
-        ),
-        Phase::Publishing => "Publishing changes".into(),
+        Phase::Publishing if e.items_total > 0 => {
+            let head = match &e.current {
+                Some(c) => format!("Publishing {c}"),
+                None => "Publishing changes".into(),
+            };
+            let bytes = if e.bytes_total > 0 {
+                format!(", {}", bytes_of(e.bytes_done, e.bytes_total))
+            } else {
+                String::new()
+            };
+            format!(
+                "{head}: {} of {} files{bytes}",
+                group_digits(e.items_done),
+                group_digits(e.items_total)
+            )
+        }
+        Phase::Publishing => match &e.current {
+            Some(c) => format!("Publishing {c}"),
+            None => "Publishing changes".into(),
+        },
         Phase::Settings => {
             let head = match &e.source {
                 Some(ChangeSource::Computer(n)) => format!("Using settings from {n}"),
@@ -459,7 +473,14 @@ mod tests {
         let mut e = ev(3, Phase::Publishing);
         e.items_done = 3;
         e.items_total = 7;
-        assert_eq!(text(&e).unwrap(), "Publishing changes: 3 of 7");
+        assert_eq!(text(&e).unwrap(), "Publishing changes: 3 of 7 files");
+        e.current = Some("ElvUI".into());
+        e.bytes_done = 1_288_490_189;
+        e.bytes_total = 1_932_735_283;
+        assert_eq!(
+            text(&e).unwrap(),
+            "Publishing ElvUI: 3 of 7 files, 1.2 of 1.8 GB"
+        );
         assert_eq!(text(&ev(4, Phase::Idle)), None);
     }
 
