@@ -1,6 +1,6 @@
 # R12-runtime evidence
 
-Interface commit: **none** (the interface-first commit for the computer/group operations was not made; see "Not done").
+Interface commit: **a6e11d1** (merged to main as 1bac2e5). Interface changes: none.
 
 ## Baseline (main e176d75, owner-size lab)
 
@@ -41,11 +41,49 @@ did not forward the new `check_published`; fixed in the same run.
   In-process only (200,000 entries, cleared when full); a restart trusts length again.
 - Folder-level skip of unchanged folders was not added; the stat-only probe already brings a small change to ~3 s.
 
-## Not done (open)
+## Part 2 (prompt quit, group operations, logs, memory)
 
-- Prompt quit (safe points within 2 s, quit status/log lines).
-- Computer/group operations (query, change WoW folder, change provider folder, list groups, switch group).
-- Periodic (~10 s) and start/end publish log lines (the runtime has no log sink).
-- App side: the log line's empty "what" text for aggregate records (`history_ui::what_text` returns "" for New to New) needs an app change.
-- No test through the `Faulty` wrapper; the lab run found the forwarding gap.
-- Private working set during publish not measured.
+- Prompt quit: `ApplyEffects::should_stop` (core, default false); real effects answer from the quit flag (`read_ctl`).
+  Apply stops between packages and between folders while staging (the first package/folder in progress finishes whole).
+  Publish already yields between objects: no state record is written, and the next start re-probes and uploads only the rest.
+  Not interruptible by design: recovery, settings operations, and a single huge file copy (limit: one file).
+- Hub (`history.rs`): `QuitWait` (step, add-on, progress), log sink lines "quit requested", "waiting for <step>",
+  "ready to quit after N ms", start/finish lines and progress lines about every 10 s (not a flood).
+  The runtime does not attach a sink itself (it would flood History); the app calls `progress_hub().set_log_sink`, `request_quit`, `cancel_quit`, `quit_ready`, `quit_wait`.
+- Computer/group operations (`computer_group.rs`): `computer_info`, `list_groups` (read-only), `check_/change_wow_folder`,
+  `check_/change_provider_folder`, `switch_group`. Variant boundary: different product/folder is refused; same variant needs guided
+  confirmation if unfamiliar. Provider change only to the same group + same enrollment id; never creates a group.
+  Switch validates the target and consent first, then self-retires, archives group-scoped local files, and enrolls (guided).
+- Tests (all in `tests/required-cases.toml` section `R12-runtime`): `e2e::tests::computer_group_ops::*` (5), `e2e::tests::prompt_quit::quit_during_a_publish_leaves_no_state_record_and_the_next_start_resumes`,
+  `effects::tests::an_apply_stops_before_the_next_package_when_quit_is_requested_and_resumes_after`,
+  `effects::tests::the_fault_wrapper_forwards_the_publish_check_and_the_stop_request` (fails if the wrapper swallows the check/stop),
+  `history::tests::{a_pending_quit_logs_what_it_waits_for_and_how_long_it_waited, long_steps_log_a_start_a_finish_and_progress_lines_between, progress_lines_are_not_a_flood}`.
+
+## After (final build, owner-size lab, Defender active)
+
+| Step | Baseline | After |
+|---|---|---|
+| A first publish (35,743 objects) | 97.9 s | 73.3 s |
+| A no change | ~9 s | 0.36 s |
+| A one small add-on changed | 9.6 s | 2.9 s |
+| A 40 add-ons changed | 8.9 s | 3.4 s |
+| B first apply | 491 s | 461 s (hash-verifies every blob; Defender-bound) |
+| B next pass | - | 0.38 s |
+
+Memory: sampled `PrivateMemorySize64` of the `publish_lab` process every 2 s over the whole run (A publish passes and B's apply):
+maximum 71.5 MiB (limit 100 MiB). Method: `Start-Process publish_lab.exe` and poll its PID; only that PID.
+
+## Decisions made (part 2)
+
+- Unfamiliar client at a new folder always needs guided confirmation; a different variant is refused (SPEC boundary, via `check_join`).
+- Archive (not delete) group-scoped local files when leaving a group; if enroll fails after retirement the computer stays retired/unenrolled and setup can resume (pre-validation makes this unlikely).
+- Apply stop granularity: package/folder; the first unit started always completes (keeps "a write in progress finishes whole").
+- Quit log sink is wired by the app, not by the runtime.
+
+## Open issues
+
+- App must wire the hub sink/quit calls (see Part 2); it may duplicate its pump's phase lines.
+- `history_ui::what_text` returns "" for New to New aggregate records (app change).
+- A single very large file copy cannot be interrupted mid-file.
+- `list_groups` counts member records not marked retired; a computer that left may still be counted until its record is updated.
+- B's first apply is bound by per-blob hash verification (kept on purpose) and Defender scanning.
