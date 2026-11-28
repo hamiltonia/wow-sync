@@ -16,6 +16,7 @@ const FIRST_READ: u64 = 256 * 1024;
 const MAX_CHUNK: u64 = 1024 * 1024;
 /// A line is cut here; a real log line is far shorter.
 const MAX_LINE: usize = 2000;
+const HEAD_BYTES: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LogFilter {
@@ -28,6 +29,8 @@ pub struct LogTail {
     offset: u64,
     started: bool,
     partial: Vec<u8>,
+    /// The first bytes of the file as last seen, to tell a replaced file from a grown one.
+    head: Vec<u8>,
     lines: VecDeque<String>,
     /// Counts lines ever added, so the view can tell when there is something new.
     pub added: u64,
@@ -40,6 +43,7 @@ impl LogTail {
             offset: 0,
             started: false,
             partial: Vec::new(),
+            head: Vec::new(),
             lines: VecDeque::new(),
             added: 0,
         }
@@ -53,12 +57,31 @@ impl LogTail {
         self.lines.len()
     }
 
+    /// The first bytes of the file now.
+    fn read_head(&self, len: u64) -> Vec<u8> {
+        let mut buf = vec![0u8; HEAD_BYTES.min(len as usize)];
+        match std::fs::File::open(&self.path).and_then(|mut f| f.read_exact(&mut buf)) {
+            Ok(()) => buf,
+            Err(_) => Vec::new(),
+        }
+    }
+
     /// Reads what was appended since the last call. Returns whether lines were added.
     pub fn poll(&mut self) -> bool {
         let Ok(meta) = std::fs::metadata(&self.path) else {
             return false;
         };
         let len = meta.len();
+        let head = self.read_head(len);
+        // A new file that has already grown past the old offset is caught by its first bytes.
+        let replaced = self.started
+            && !self.head.is_empty()
+            && !head.is_empty()
+            && head[..head.len().min(self.head.len())]
+                != self.head[..head.len().min(self.head.len())];
+        if head.len() > self.head.len() || replaced {
+            self.head = head;
+        }
         if !self.started {
             self.started = true;
             self.offset = len.saturating_sub(FIRST_READ);
@@ -66,7 +89,7 @@ impl LogTail {
                 // The first line may start before the window: drop it.
                 self.partial = b"\0skip".to_vec();
             }
-        } else if len < self.offset {
+        } else if len < self.offset || replaced {
             // The log was rotated or cleared: read the new file from its start.
             self.offset = 0;
             self.partial.clear();
@@ -257,6 +280,23 @@ mod tests {
         std::fs::write(&p, "t pid=1 INFO new\n").unwrap();
         assert!(t.poll());
         assert_eq!(t.visible(LogFilter::All).last(), Some(&"t pid=1 INFO new"));
+    }
+
+    #[test]
+    fn a_replacement_log_already_longer_than_the_old_one_is_still_read_from_its_start() {
+        let p = lab("rot-long");
+        append(&p, "t pid=1 INFO old one\n");
+        let mut t = LogTail::new(p.clone());
+        t.poll();
+        let mut s = String::new();
+        for i in 0..5 {
+            s.push_str(&format!("t pid=2 INFO fresh {i}\n"));
+        }
+        std::fs::write(&p, &s).unwrap();
+        assert!(t.poll());
+        let v = t.visible(LogFilter::All);
+        assert_eq!(v.last(), Some(&"t pid=2 INFO fresh 4"));
+        assert!(v.contains(&"t pid=2 INFO fresh 0"), "{v:?}");
     }
 
     #[test]

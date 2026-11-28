@@ -143,8 +143,14 @@ pub fn text(e: &ProgressEvent) -> Option<String> {
             } else {
                 String::new()
             };
+            // The counts cover the whole pass, not only the add-on being named.
+            let scope = if e.current.is_some() {
+                " in this pass"
+            } else {
+                ""
+            };
             format!(
-                "{head}: {} of {} files{bytes}",
+                "{head}: {} of {} files{scope}{bytes}",
                 group_digits(e.items_done),
                 group_digits(e.items_total)
             )
@@ -479,7 +485,7 @@ mod tests {
         e.bytes_total = 1_932_735_283;
         assert_eq!(
             text(&e).unwrap(),
-            "Publishing ElvUI: 3 of 7 files, 1.2 of 1.8 GB"
+            "Publishing ElvUI: 3 of 7 files in this pass, 1.2 of 1.8 GB"
         );
         assert_eq!(text(&ev(4, Phase::Idle)), None);
     }

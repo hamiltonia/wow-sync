@@ -1025,6 +1025,9 @@ fn run(
         // interrupt.
         s.set_read_ctl(read_ctl(t));
         lock(&shared).progress_hub = Some(s.progress_hub());
+        // The hub's own lines (start, finish, quit waits) go to the app log, not History.
+        s.progress_hub()
+            .set_log_sink(std::sync::Arc::new(|l: &str| crate::app::log(l)));
         spawn_pump(s.progress_hub(), shared.clone(), wake.clone());
         #[cfg(test)]
         tests::count_open(&opts.state_dir);

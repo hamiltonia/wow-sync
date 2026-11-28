@@ -2072,6 +2072,7 @@ tests = [
     "model::tests::a_quit_in_setup_or_while_syncing_always_explains_itself",
     "model::tests::quit_sheet_only_while_applying",
     "model::tests::the_quit_sheet_names_the_step_being_finished",
+    "model::tests::the_service_account_of_the_wait_wins_when_it_has_one",
     "model::tests::tray_labels_change_text_not_item_count",
     "model::tests::a_running_pass_never_reads_waiting_or_offers_sync_now",
     "app::log_tests::the_quit_sheet_is_outside_the_scrolled_content",
@@ -2084,6 +2085,7 @@ tests = [
     "log_tail::tests::a_big_file_is_read_from_its_end_without_a_torn_first_line",
     "log_tail::tests::a_missing_file_is_an_empty_log",
     "log_tail::tests::a_rotated_log_is_followed_from_the_start_of_the_new_file",
+    "log_tail::tests::a_replacement_log_already_longer_than_the_old_one_is_still_read_from_its_start",
     "log_tail::tests::memory_is_bounded_to_the_newest_lines",
     "log_tail::tests::only_new_bytes_are_read_and_a_half_line_waits_for_its_end",
     "log_tail::tests::the_filter_keeps_warnings_and_errors_only",
@@ -2101,6 +2103,11 @@ tests = [
     "computer_group::tests::switching_says_exactly_what_happens",
     "computer_group::tests::runtime_answers_become_what_the_section_shows",
     "computer_group::tests::not_available_yet_is_shown_plainly",
+    "computer_group::tests::an_unfamiliar_wow_folder_needs_both_ticks_and_a_familiar_one_does_not",
+    "computer_group::tests::ticked_boxes_do_not_override_a_block",
+    "computer_group::tests::a_switch_needs_ticks_and_says_local_files_are_archived",
+    "computer_group::tests::a_switch_to_another_game_version_is_refused_plainly",
+    "computer_group::tests::a_switch_whose_folder_check_refused_has_no_confirm",
 ]
 
 [[case]]

@@ -114,6 +114,8 @@ pub enum Act {
         name: String,
     },
     CgConfirm,
+    CgToggleIdentity,
+    CgToggleScope,
     CgCancel,
     LogJumpToLatest,
     OpenAddon(String),
@@ -261,6 +263,8 @@ pub struct Shell {
     group_pending: bool,
     /// The change the "Computer and group" section is asking about, if any.
     pub cg: Option<CgPending>,
+    /// Identity and scope ticks of the open Computer and group confirmation.
+    pub cg_consent: crate::consent::Consent,
     seen_computer_outcome: u64,
     /// A pause or resume has been sent and not yet seen applied: what was asked for, and when.
     pause_pending: Option<(bool, std::time::Instant)>,
@@ -386,6 +390,7 @@ impl Shell {
             seen_group_result: 0,
             group_pending: false,
             cg: None,
+            cg_consent: Default::default(),
             seen_computer_outcome: 0,
             pause_pending: None,
             unavailable_since: Default::default(),
@@ -1028,6 +1033,9 @@ impl Shell {
             }
             Act::SheetKeepRunning => {
                 log("quit cancelled: keep running");
+                if let Some(h) = backend::lock(&self.shared).progress_hub.as_ref() {
+                    h.cancel_quit();
+                }
                 self.quit_started = None;
                 backend::lock(&self.shared)
                     .abort_reads
@@ -1067,6 +1075,8 @@ impl Shell {
             Act::CgSwitch { id, name } => self.cg_start_switch(id, name),
             Act::CgCancel => self.cg = None,
             Act::CgConfirm => self.cg_confirm(),
+            Act::CgToggleIdentity => self.cg_consent.identity = !self.cg_consent.identity,
+            Act::CgToggleScope => self.cg_consent.scope = !self.cg_consent.scope,
             Act::DismissNotice => self.notice.dismiss(),
             Act::Group(_) if self.group_pending => {}
             Act::Group(a) => match crate::features::gate(&self.w, a.kind()) {
@@ -1257,37 +1267,59 @@ impl Shell {
         self.send(Cmd::Computer(backend::ComputerCmd::CheckWow(req)));
     }
 
-    /// The confirmation's button. The card has stated the folders and the group, so confirming
-    /// it is the person's identity and scope confirmation.
+    /// The card for the open change, once the runtime has checked it.
+    pub fn cg_card(&self) -> Option<crate::computer_group::Confirm> {
+        let p = self.cg.as_ref()?;
+        p.picked.as_ref()?;
+        let (ci, groups) = {
+            let g = backend::lock(&self.shared);
+            (g.computer.info.clone()?.ok()?, g.computer.groups.clone())
+        };
+        let info = crate::computer_group::info_from(&ci, &groups, crate::world::now_ms());
+        Some(crate::computer_group::confirm_for(
+            &p.change,
+            &info,
+            p.picked.as_ref(),
+            self.w.game_running,
+        ))
+    }
+
+    /// The confirmation's button. A guided card needs both boxes ticked first; those ticks are
+    /// the identity and scope confirmation the runtime checks.
     fn cg_confirm(&mut self) {
-        let Some(p) = self.cg.as_mut() else { return };
-        if p.busy || p.picked.is_none() && p.switch.is_none() {
+        let Some(card) = self.cg_card() else { return };
+        let (identity, scope) = (self.cg_consent.identity, self.cg_consent.scope);
+        if !crate::computer_group::may_confirm(&card, identity, scope) {
             return;
         }
-        if crate::computer_group::blocked_reason(&p.change, p.picked.as_ref(), self.w.game_running)
-            .is_some()
-        {
+        let guided = card.ticks.is_some();
+        let Some(p) = self.cg.as_mut() else { return };
+        if p.busy {
             return;
         }
         use crate::computer_group::Change;
         let cmd = match (&p.change, p.wow.clone(), p.switch.clone(), p.path.clone()) {
             (Change::WowFolder, Some(mut r), _, _) => {
-                r.identity_confirmed = true;
-                r.scope_confirmed = true;
+                r.identity_confirmed = guided && identity;
+                r.scope_confirmed = guided && scope;
                 backend::ComputerCmd::ChangeWow(r)
             }
             (Change::ProviderFolder, _, _, Some(path)) => {
                 backend::ComputerCmd::ChangeProvider(path)
             }
             (Change::SwitchGroup { .. }, _, Some(mut r), _) => {
-                r.identity_confirmed = true;
-                r.scope_confirmed = true;
+                r.identity_confirmed = identity;
+                r.scope_confirmed = scope;
                 backend::ComputerCmd::Switch(r)
             }
             _ => return,
         };
-        log(&format!("computer and group: confirmed {:?}", p.change));
+        log(&format!(
+            "computer and group: confirmed {:?} (identity {identity}, scope {scope})",
+            p.change
+        ));
         p.busy = true;
+        self.cg_consent.clear();
         self.send(Cmd::Computer(cmd));
     }
 
