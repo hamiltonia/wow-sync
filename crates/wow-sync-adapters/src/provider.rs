@@ -29,18 +29,145 @@ pub enum ObjectProbe {
 
 type VerifiedKey = (std::path::PathBuf, String);
 
-/// (length, mtime) of objects this process wrote or hashed, by provider root and path.
-static VERIFIED: std::sync::Mutex<std::collections::BTreeMap<VerifiedKey, (u64, i128)>> =
+/// What this machine knows of an object: length, mtime, and when it was last hashed here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    size: u64,
+    mtime_ns: i128,
+    verified_ms: u64,
+}
+
+/// Objects this machine wrote or hashed, by provider root and path. Persisted by the service
+/// (`save_verified`) so a restart does not forget them.
+static VERIFIED: std::sync::Mutex<std::collections::BTreeMap<VerifiedKey, Seen>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
+static VERIFIED_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 const VERIFIED_MAX: usize = 200_000;
+/// An object last hashed longer ago than this is hashed again, within a bounded budget, so a
+/// copy damaged without a visible change is found and repaired in time.
+const REVERIFY_AFTER_MS: u64 = 3 * 24 * 3600 * 1000;
+const REVERIFY_WINDOW_MS: u64 = 3600 * 1000;
+const REVERIFY_BYTES_PER_WINDOW: u64 = 256 * 1024 * 1024;
+static REVERIFY_WINDOW: std::sync::Mutex<(u64, u64)> = std::sync::Mutex::new((0, 0));
+const VERIFIED_FILE_MAGIC: &str = "wowsync-verified-v1";
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
 
 fn remember_verified(key: VerifiedKey, size: u64, mtime_ns: i128) {
     let mut m = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
     if m.len() >= VERIFIED_MAX {
-        m.clear();
+        // Forget the oldest tenth: those are the ones to hash again first anyway.
+        let mut ages: Vec<u64> = m.values().map(|s| s.verified_ms).collect();
+        ages.sort_unstable();
+        let cut = ages[ages.len() / 10];
+        m.retain(|_, s| s.verified_ms > cut);
     }
-    m.insert(key, (size, mtime_ns));
+    m.insert(
+        key,
+        Seen {
+            size,
+            mtime_ns,
+            verified_ms: now_ms(),
+        },
+    );
+    VERIFIED_DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True when this process may hash `bytes` more for the rolling re-verification.
+fn reverify_budget(bytes: u64) -> bool {
+    let mut w = REVERIFY_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+    let now = now_ms();
+    if now.saturating_sub(w.0) > REVERIFY_WINDOW_MS {
+        *w = (now, 0);
+    }
+    if w.1 >= REVERIFY_BYTES_PER_WINDOW {
+        return false;
+    }
+    w.1 += bytes;
+    true
+}
+
+/// Loads what an earlier run saved for `root`; missing, damaged or foreign files add nothing.
+pub fn load_verified(root: &Path, file: &Path) {
+    use std::io::BufRead;
+    let Ok(f) = File::open(file) else {
+        return;
+    };
+    let mut lines = std::io::BufReader::new(f.take(64 * 1024 * 1024)).lines();
+    let Some(Ok(head)) = lines.next() else {
+        return;
+    };
+    if head != format!("{VERIFIED_FILE_MAGIC}\t{}", root.display()) {
+        return;
+    }
+    let mut m = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+    for line in lines.map_while(Result::ok) {
+        if m.len() >= VERIFIED_MAX {
+            break;
+        }
+        let mut p = line.splitn(4, '\t');
+        let (Some(a), Some(b), Some(c), Some(rel)) = (p.next(), p.next(), p.next(), p.next())
+        else {
+            continue;
+        };
+        let (Ok(size), Ok(mtime_ns), Ok(verified_ms)) = (a.parse(), b.parse(), c.parse()) else {
+            continue;
+        };
+        m.entry((root.to_path_buf(), rel.to_string()))
+            .or_insert(Seen {
+                size,
+                mtime_ns,
+                verified_ms,
+            });
+    }
+}
+
+/// Saves what is known of `root` when it changed since the last save. Best effort.
+pub fn save_verified(root: &Path, file: &Path) -> bool {
+    if !VERIFIED_DIRTY.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
+    let mut out = format!("{VERIFIED_FILE_MAGIC}\t{}\n", root.display());
+    {
+        let m = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+        for ((r, rel), s) in m.iter() {
+            if r == root && !rel.contains(['\t', '\n']) {
+                out.push_str(&format!(
+                    "{}\t{}\t{}\t{rel}\n",
+                    s.size, s.mtime_ns, s.verified_ms
+                ));
+            }
+        }
+    }
+    let tmp = file.with_extension("tmp");
+    let ok = std::fs::write(&tmp, out).is_ok() && std::fs::rename(&tmp, file).is_ok();
+    if !ok {
+        VERIFIED_DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    ok
+}
+
+/// Forgets everything in memory, as a restart does. For tests.
+#[doc(hidden)]
+pub fn forget_verified_for_tests() {
+    VERIFIED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Makes every remembered object of `root` look last hashed `ms` ago. For tests.
+#[doc(hidden)]
+pub fn age_verified_for_tests(root: &Path, ms: u64) {
+    let mut m = VERIFIED.lock().unwrap_or_else(|e| e.into_inner());
+    for ((r, _), s) in m.iter_mut() {
+        if r == root {
+            s.verified_ms = s.verified_ms.saturating_sub(ms);
+        }
+    }
+    VERIFIED_DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,10 +330,10 @@ impl ProviderRoot {
         })
     }
 
-    /// Whether an object is already in place, without reading it unless it was seen to change.
-    /// A copy of the wrong length is `Replace`. A copy this process wrote or verified is `Ok`
-    /// while its length and mtime are unchanged and is re-hashed once if they differ; a copy
-    /// with no history is trusted by length (apply verifies every blob's hash before use).
+    /// Whether an object is already in place. A copy of the wrong length is `Replace`. A copy is
+    /// trusted without a read only when this machine hashed it before (kept across restarts by
+    /// `save_verified`), its length and mtime are unchanged, and the hash is under three days
+    /// old; any other copy is hashed in full and a mismatch is `Replace`.
     pub fn probe_object(
         &self,
         rel: &str,
@@ -237,22 +364,29 @@ impl ProviderRoot {
             .unwrap_or_else(|e| e.into_inner())
             .get(&key)
             .copied();
-        match seen {
-            None => Ok(ObjectProbe::Ok),
-            Some(s) if s == (size, meta.mtime_ns) => Ok(ObjectProbe::Ok),
-            Some(_) => match self.check_object(rel, max_bytes)? {
-                ObjectObs::Local {
-                    size: s,
-                    mtime_ns,
-                    sha256,
-                } if sha256 == expect && s == size => {
-                    remember_verified(key, size, mtime_ns);
-                    Ok(ObjectProbe::Ok)
-                }
-                ObjectObs::Missing => Ok(ObjectProbe::Missing),
-                ObjectObs::CloudOnly => Ok(ObjectProbe::CloudOnly),
-                _ => Ok(ObjectProbe::Replace),
-            },
+        // Trusted only while this machine still holds a recent hash of exactly this length and
+        // mtime; anything else is hashed in full before it is believed.
+        let trusted = seen.is_some_and(|s| {
+            s.size == size
+                && s.mtime_ns == meta.mtime_ns
+                && (now_ms().saturating_sub(s.verified_ms) < REVERIFY_AFTER_MS
+                    || !reverify_budget(size))
+        });
+        if trusted {
+            return Ok(ObjectProbe::Ok);
+        }
+        match self.check_object(rel, max_bytes)? {
+            ObjectObs::Local {
+                size: s,
+                mtime_ns,
+                sha256,
+            } if sha256 == expect && s == size => {
+                remember_verified(key, size, mtime_ns);
+                Ok(ObjectProbe::Ok)
+            }
+            ObjectObs::Missing => Ok(ObjectProbe::Missing),
+            ObjectObs::CloudOnly => Ok(ObjectProbe::CloudOnly),
+            _ => Ok(ObjectProbe::Replace),
         }
     }
 
@@ -542,13 +676,30 @@ mod tests {
                 .unwrap(),
             ObjectProbe::Replace
         );
-        // Right length, no history: trusted by length, not read.
+        // Right length, no history: hashed in full, so a damaged copy is replaced (F-1)...
         p.write_atomic("objects/pr/same", b"corrupted!!!!!", C)
             .unwrap();
         assert_eq!(
             p.probe_object("objects/pr/same", 14, sha(good), 1000)
                 .unwrap(),
+            ObjectProbe::Replace
+        );
+        // ...and a good one is believed, then trusted without another read.
+        p.write_atomic("objects/pr/fine", good, C).unwrap();
+        let before = OBJECTS_REREAD.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(
+            p.probe_object("objects/pr/fine", 14, sha(good), 1000)
+                .unwrap(),
             ObjectProbe::Ok
+        );
+        assert_eq!(
+            p.probe_object("objects/pr/fine", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Ok
+        );
+        assert!(
+            OBJECTS_REREAD.load(std::sync::atomic::Ordering::Relaxed) > before,
+            "hashed once"
         );
         // Written here: Ok without reading, and a changed copy of the same length is caught.
         p.put_object_bytes("objects/pr/mine", good, sha(good), C)
@@ -560,6 +711,65 @@ mod tests {
         );
         std::thread::sleep(std::time::Duration::from_millis(30));
         std::fs::write(p.root.path().join("objects/pr/mine"), b"corrupted!!!!!").unwrap();
+        assert_eq!(
+            p.probe_object("objects/pr/mine", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Replace
+        );
+    }
+
+    #[test]
+    fn the_verified_cache_survives_a_restart_and_an_aged_entry_is_hashed_again() {
+        let (t, p) = setup();
+        let good = b"the real bytes";
+        p.put_object_bytes("objects/pr/mine", good, sha(good), C)
+            .unwrap();
+        let file = t.path().join("verified.txt");
+        assert!(save_verified(p.root.path(), &file));
+        forget_verified_for_tests();
+        // After a restart: an unknown object is hashed; a loaded one is trusted unread.
+        let obj = p.root.path().join("objects/pr/mine");
+        let mtime = std::fs::metadata(&obj).unwrap().modified().unwrap();
+        std::fs::write(&obj, b"corrupted!!!!!").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&obj)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        assert_eq!(
+            p.probe_object("objects/pr/mine", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Replace,
+            "no history: hashed in full"
+        );
+        std::fs::write(&obj, good).unwrap();
+        forget_verified_for_tests();
+        load_verified(p.root.path(), &file);
+        let m = std::fs::metadata(&obj).unwrap().modified().unwrap();
+        // The file was rewritten after the save, so its mtime differs from the saved one.
+        assert_ne!(mtime, m);
+        assert_eq!(
+            p.probe_object("objects/pr/mine", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Ok
+        );
+        // Damaged in place with its mtime kept: only the rolling re-verification sees it.
+        let m = std::fs::metadata(&obj).unwrap().modified().unwrap();
+        std::fs::write(&obj, b"corrupted!!!!!").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&obj)
+            .unwrap()
+            .set_modified(m)
+            .unwrap();
+        assert_eq!(
+            p.probe_object("objects/pr/mine", 14, sha(good), 1000)
+                .unwrap(),
+            ObjectProbe::Ok,
+            "recent hash and unchanged mtime: trusted"
+        );
+        age_verified_for_tests(p.root.path(), REVERIFY_AFTER_MS + 1);
         assert_eq!(
             p.probe_object("objects/pr/mine", 14, sha(good), 1000)
                 .unwrap(),

@@ -98,8 +98,8 @@ use wow_sync_core::variant::{BlockReason, LayoutReason};
 #[path = "computer_group.rs"]
 mod computer_group;
 pub use computer_group::{
-    ComputerInfo, GroupListing, MemberInfo, ProviderFolderCheck, SwitchRequest, WowFolderChange,
-    WowFolderCheck,
+    ComputerInfo, GroupListing, MemberInfo, ProviderFolderCheck, SettingsSourceChoice,
+    SettingsSourcePending, SwitchRequest, WowFolderChange, WowFolderCheck,
 };
 
 /// A refusal in words the owner can act on: what is wrong, then what to do.
@@ -544,6 +544,8 @@ pub struct SliceService {
     last_scan: std::sync::Mutex<Option<(Vec<FolderScan>, bool)>>,
     /// Set for one observation: answer from last_scan instead of reading the install.
     reuse_scan: std::sync::atomic::AtomicBool,
+    /// The provider's remembered object checks were read from the state folder.
+    verified_loaded: bool,
 }
 
 fn file_obs(r: FileRead) -> FileObs {
@@ -605,6 +607,7 @@ impl SliceService {
             read_ctl: ScanCtl::default(),
             last_scan: Default::default(),
             reuse_scan: Default::default(),
+            verified_loaded: false,
         })
     }
 
@@ -1049,6 +1052,18 @@ impl SliceService {
             crate::settings_cycle::save_local(&self.state, &gid, &l)
                 .map_err(|e| CommandError::Service(e.to_string()))?;
             return Ok(CommandOutcome::Recorded);
+        }
+        if matches!(
+            cmd,
+            Command::ShareSettingsWhenReady
+                | Command::ShareSettingsNow { .. }
+                | Command::ShareSettings { .. }
+        ) && crate::settings_cycle::load_source(&self.state, &gid)
+            .is_some_and(|s| s.push_once.is_none())
+        {
+            return Err(CommandError::Service(
+                "choose where this computer's settings come from first".into(),
+            ));
         }
         if matches!(cmd, Command::ShareSettingsWhenReady) {
             let mut l = crate::settings_cycle::load_local(&self.state, &gid);
@@ -3912,6 +3927,11 @@ impl SliceService {
                     .collect();
                 let publishing = crate::tracking::PublishProgress::new(&self.progress, pass_id);
                 fx.inner_mut().set_publishing(publishing.clone());
+                let verified_file = self.cfg.state_dir.join("provider-verified.txt");
+                if !self.verified_loaded {
+                    wow_sync_adapters::provider::load_verified(provider.path(), &verified_file);
+                    self.verified_loaded = true;
+                }
                 Self::publish_step(
                     &self.cfg,
                     &self.state,
@@ -3926,6 +3946,8 @@ impl SliceService {
                     (&publishing, (pass_id, now_unix_ms()), &applied_keys),
                 );
                 report.crashed = fx.crashed();
+                // Kept so a restart does not hash every object of the group's folder again.
+                wow_sync_adapters::provider::save_verified(provider.path(), &verified_file);
                 if last_publish.is_some() {
                     self.last_publish = last_publish;
                     quiet_cycle = false;

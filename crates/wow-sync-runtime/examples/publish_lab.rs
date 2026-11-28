@@ -81,6 +81,22 @@ fn touch_files(dir: &Path, n: usize, tag: &str) {
 
 fn main() {
     let lab = PathBuf::from(std::env::args().nth(1).expect("lab dir"));
+    if std::env::args().nth(2).as_deref() == Some("restart") {
+        // A fresh process against the lab left by an earlier full run: what a restart costs.
+        let (mut a, _ca) = service(&lab, "WoW", "stateA", "LAB-A");
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(addons(&lab))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+        timed("A after restart, nothing changed", &mut a);
+        touch_files(&dirs[2], 1, &format!("restart{}", std::process::id()));
+        std::thread::sleep(Duration::from_millis(2600));
+        timed("A after restart, one add-on changed", &mut a);
+        return;
+    }
     let (mut a, _ca) = service(&lab, "WoW", "stateA", "LAB-A");
     let p = a.inspect();
     let gid = a
