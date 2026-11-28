@@ -17,6 +17,8 @@ pub struct GroupRow {
     pub name: String,
     pub members: usize,
     pub current: bool,
+    /// The game version the group syncs, in words.
+    pub variant: String,
 }
 
 /// Everything the section shows.
@@ -42,7 +44,14 @@ pub enum Change {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Picked {
     /// A game folder that passed the setup checks, with its game variant.
-    Wow { folder: String, variant: String },
+    Wow {
+        folder: String,
+        variant: String,
+        /// An unfamiliar client: identity and safe scope must be confirmed first.
+        needs_guided: bool,
+        eligible: usize,
+        blocked: usize,
+    },
     /// A game folder the setup checks refused, with the plain reason.
     WowRefused { reason: String },
     /// A Dropbox folder; `group_found` says whether this group is in it.
@@ -60,6 +69,20 @@ pub struct Confirm {
     pub confirm_label: Option<String>,
     /// Why the change cannot go ahead right now, such as WoW running.
     pub blocked: Option<String>,
+    /// Guided confirmation: both boxes must be ticked before the button works.
+    pub ticks: Option<Ticks>,
+}
+
+/// The two statements the person ticks, as in setup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ticks {
+    pub identity: String,
+    pub scope: String,
+}
+
+/// Whether the confirm button may be used: not blocked, and every needed box ticked.
+pub fn may_confirm(c: &Confirm, identity: bool, scope: bool) -> bool {
+    c.confirm_label.is_some() && c.blocked.is_none() && (c.ticks.is_none() || (identity && scope))
 }
 
 pub const WOW_RUNNING: &str =
@@ -79,23 +102,50 @@ pub fn blocked_reason(c: &Change, picked: Option<&Picked>, wow_running: bool) ->
 pub fn confirm_for(c: &Change, info: &Info, picked: Option<&Picked>, wow_running: bool) -> Confirm {
     let blocked = blocked_reason(c, picked, wow_running);
     match (c, picked) {
-        (Change::WowFolder, Some(Picked::Wow { folder, variant })) => Confirm {
+        (
+            Change::WowFolder,
+            Some(Picked::Wow {
+                folder,
+                variant,
+                needs_guided,
+                eligible,
+                blocked: blocked_n,
+            }),
+        ) => Confirm {
             title: "Change the WoW folder?".into(),
-            lines: vec![
-                format!("From: {}", or_none(&info.wow_folder)),
-                format!("To: {folder} ({variant})"),
-                "Your add-ons stay in the group. This computer checks the new folder and \
-                 syncs it from now on."
-                    .into(),
-            ],
+            lines: {
+                let mut l = vec![
+                    format!("From: {}", or_none(&info.wow_folder)),
+                    format!("To: {folder} ({variant})"),
+                    "Your add-ons stay in the group. This computer checks the new folder and \
+                     syncs it from now on."
+                        .into(),
+                ];
+                if *needs_guided {
+                    l.push(
+                        "This game folder is not one WoW Sync has seen on this computer. \
+                         Confirm it below before anything changes."
+                            .into(),
+                    );
+                }
+                l
+            },
             confirm_label: Some("Change WoW folder".into()),
             blocked,
+            ticks: needs_guided.then(|| Ticks {
+                identity: format!("This is my {variant} installation"),
+                scope: format!(
+                    "These are the add-ons I want to sync ({eligible} eligible, {blocked_n} \
+                     cannot be synced)"
+                ),
+            }),
         },
         (Change::WowFolder, Some(Picked::WowRefused { reason })) => Confirm {
             title: "That folder can't be used".into(),
             lines: vec![reason.clone()],
             confirm_label: None,
             blocked: None,
+            ticks: None,
         },
         (
             Change::ProviderFolder,
@@ -116,6 +166,7 @@ pub fn confirm_for(c: &Change, info: &Info, picked: Option<&Picked>, wow_running
             ],
             confirm_label: Some("Change Dropbox folder".into()),
             blocked,
+            ticks: None,
         },
         (
             Change::ProviderFolder,
@@ -136,24 +187,77 @@ pub fn confirm_for(c: &Change, info: &Info, picked: Option<&Picked>, wow_running
             ],
             confirm_label: None,
             blocked: None,
+            ticks: None,
         },
         (Change::ProviderFolder, Some(Picked::ProviderProblem { reason })) => Confirm {
             title: "That folder can't be read".into(),
             lines: vec![reason.clone(), "Nothing was changed.".into()],
             confirm_label: None,
             blocked: None,
+            ticks: None,
         },
-        (Change::SwitchGroup { name, .. }, _) => Confirm {
-            title: format!("Switch to \"{name}\"?"),
-            lines: switch_lines(&info.group, name),
-            confirm_label: Some(format!("Leave \"{}\" and switch", info.group)),
-            blocked,
-        },
+        (Change::SwitchGroup { name, id }, _) => {
+            let target_variant = info
+                .groups
+                .iter()
+                .find(|g| &g.id == id)
+                .map(|g| g.variant.as_str())
+                .unwrap_or("");
+            if !target_variant.is_empty() && target_variant != info.variant {
+                return Confirm {
+                    title: format!("Can't switch to \"{name}\""),
+                    lines: vec![
+                        format!(
+                            "\"{name}\" syncs {target_variant}, but this computer's game is {}.",
+                            info.variant
+                        ),
+                        "Groups never mix game versions, so this switch is refused. Nothing \
+                         was changed."
+                            .into(),
+                    ],
+                    confirm_label: None,
+                    blocked: None,
+                    ticks: None,
+                };
+            }
+            if let Some(Picked::WowRefused { reason }) = picked {
+                return Confirm {
+                    title: format!("Can't switch to \"{name}\""),
+                    lines: vec![reason.clone(), "Nothing was changed.".into()],
+                    confirm_label: None,
+                    blocked: None,
+                    ticks: None,
+                };
+            }
+            let (eligible, blocked_n, variant) = match picked {
+                Some(Picked::Wow {
+                    eligible,
+                    blocked,
+                    variant,
+                    ..
+                }) => (*eligible, *blocked, variant.clone()),
+                _ => (0, 0, info.variant.clone()),
+            };
+            Confirm {
+                title: format!("Switch to \"{name}\"?"),
+                lines: switch_lines(&info.group, name),
+                confirm_label: Some(format!("Leave \"{}\" and switch", info.group)),
+                blocked,
+                ticks: Some(Ticks {
+                    identity: format!("This is my {variant} installation"),
+                    scope: format!(
+                        "These are the add-ons I want to sync ({eligible} eligible, \
+                         {blocked_n} cannot be synced)"
+                    ),
+                }),
+            }
+        }
         _ => Confirm {
             title: "Nothing to confirm".into(),
             lines: Vec::new(),
             confirm_label: None,
             blocked: None,
+            ticks: None,
         },
     }
 }
@@ -163,6 +267,10 @@ pub fn switch_lines(current: &str, target: &str) -> Vec<String> {
     vec![
         format!("This computer leaves \"{current}\"."),
         format!("Its history in \"{current}\" is kept."),
+        format!(
+            "Files this computer holds for \"{current}\" (its membership and authority \
+             records) are archived on this computer, not deleted."
+        ),
         format!("It then goes through setup for \"{target}\", with guided enrollment."),
     ]
 }
@@ -198,6 +306,7 @@ pub fn info_from(
                 name: g.name.clone(),
                 members: g.members,
                 current: g.current,
+                variant: g.variant_label.clone(),
             })
             .collect(),
     }
@@ -206,9 +315,18 @@ pub fn info_from(
 pub fn picked_from_wow(folder: &str, c: &wow_sync_runtime::WowFolderCheck) -> Picked {
     use wow_sync_runtime::WowFolderCheck as W;
     match c {
-        W::Usable { variant_label, .. } => Picked::Wow {
+        W::Usable {
+            variant_label,
+            needs_guided_confirmation,
+            eligible,
+            blocked,
+            ..
+        } => Picked::Wow {
             folder: folder.to_string(),
             variant: variant_label.clone(),
+            needs_guided: *needs_guided_confirmation,
+            eligible: *eligible,
+            blocked: *blocked,
         },
         W::DifferentVariant {
             variant_label,
@@ -406,10 +524,109 @@ mod tests {
                 id: "g".into(),
                 name: "Alts".into(),
                 members: 1,
-                current: false
+                current: false,
+                variant: "Retail".into(),
             }),
             "Alts, 1 computer"
         );
+    }
+
+    fn two_groups() -> Info {
+        let mut i = info();
+        i.groups = vec![
+            GroupRow {
+                id: "g2".into(),
+                name: "Alts".into(),
+                members: 2,
+                current: false,
+                variant: "Retail".into(),
+            },
+            GroupRow {
+                id: "g3".into(),
+                name: "Era crew".into(),
+                members: 3,
+                current: false,
+                variant: "WoW Classic Era".into(),
+            },
+        ];
+        i
+    }
+
+    fn wow(needs_guided: bool) -> Picked {
+        Picked::Wow {
+            folder: "E:\\Game\\_retail_".into(),
+            variant: "Retail".into(),
+            needs_guided,
+            eligible: 12,
+            blocked: 2,
+        }
+    }
+
+    #[test]
+    fn an_unfamiliar_wow_folder_needs_both_ticks_and_a_familiar_one_does_not() {
+        let guided = confirm_for(&Change::WowFolder, &info(), Some(&wow(true)), false);
+        let t = guided.ticks.as_ref().expect("guided folder has ticks");
+        assert!(t.identity.contains("Retail"), "{}", t.identity);
+        assert!(t.scope.contains("12 eligible") && t.scope.contains("2 cannot"));
+        assert!(!may_confirm(&guided, false, false));
+        assert!(!may_confirm(&guided, true, false));
+        assert!(!may_confirm(&guided, false, true));
+        assert!(may_confirm(&guided, true, true));
+        let familiar = confirm_for(&Change::WowFolder, &info(), Some(&wow(false)), false);
+        assert!(familiar.ticks.is_none());
+        assert!(may_confirm(&familiar, false, false));
+    }
+
+    #[test]
+    fn ticked_boxes_do_not_override_a_block() {
+        let c = confirm_for(&Change::WowFolder, &info(), Some(&wow(true)), true);
+        assert!(!may_confirm(&c, true, true));
+    }
+
+    #[test]
+    fn a_switch_needs_ticks_and_says_local_files_are_archived() {
+        let sw = Change::SwitchGroup {
+            id: "g2".into(),
+            name: "Alts".into(),
+        };
+        let c = confirm_for(&sw, &two_groups(), Some(&wow(false)), false);
+        assert!(c.ticks.is_some());
+        assert!(!may_confirm(&c, true, false));
+        assert!(may_confirm(&c, true, true));
+        let t = c.lines.join(" ");
+        assert!(t.contains("archived") && t.contains("not deleted"), "{t}");
+    }
+
+    #[test]
+    fn a_switch_to_another_game_version_is_refused_plainly() {
+        let sw = Change::SwitchGroup {
+            id: "g3".into(),
+            name: "Era crew".into(),
+        };
+        let c = confirm_for(&sw, &two_groups(), Some(&wow(false)), false);
+        assert!(c.confirm_label.is_none() && c.ticks.is_none());
+        let t = c.lines.join(" ");
+        assert!(t.contains("WoW Classic Era") && t.contains("Retail"), "{t}");
+        assert!(t.contains("refused"), "{t}");
+        assert!(!may_confirm(&c, true, true));
+    }
+
+    #[test]
+    fn a_switch_whose_folder_check_refused_has_no_confirm() {
+        let sw = Change::SwitchGroup {
+            id: "g2".into(),
+            name: "Alts".into(),
+        };
+        let c = confirm_for(
+            &sw,
+            &two_groups(),
+            Some(&Picked::WowRefused {
+                reason: "No game here.".into(),
+            }),
+            false,
+        );
+        assert!(c.confirm_label.is_none());
+        assert_eq!(c.lines[0], "No game here.");
     }
 
     #[test]

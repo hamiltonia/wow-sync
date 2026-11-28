@@ -2831,8 +2831,35 @@ impl Shell {
                     if let Some(b) = &c.blocked {
                         v.push(self.muted(b.clone()).into_any_element());
                     }
+                    let (ti, ts) = (self.cg_consent.identity, self.cg_consent.scope);
+                    let ready = cg::may_confirm(&c, ti, ts);
+                    if let Some(t) = &c.ticks {
+                        v.push(
+                            self.toggle(
+                                "cg-identity",
+                                &t.identity,
+                                ti,
+                                false,
+                                Act::CgToggleIdentity,
+                                cx,
+                            )
+                            .into_any_element(),
+                        );
+                        v.push(
+                            self.toggle("cg-scope", &t.scope, ts, false, Act::CgToggleScope, cx)
+                                .into_any_element(),
+                        );
+                    }
                     let mut row = div().flex().gap(u(10.));
                     match (&c.confirm_label, &c.blocked, p.busy) {
+                        (Some(l), None, false) if !ready => {
+                            row = row.child(self.btn_off(
+                                "cg-confirm",
+                                l,
+                                "Tick both boxes first",
+                                cx,
+                            ))
+                        }
                         (Some(l), None, false) => {
                             row = row.child(self.btn(
                                 "cg-confirm",

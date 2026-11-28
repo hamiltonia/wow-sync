@@ -1,6 +1,6 @@
 # R12-app evidence
 
-Branch `run012/R12-app` (from main e176d75, merged with main 1bac2e5). Environment: Windows 11, debug build,
+Branch `run012/R12-app` (from main e176d75, merged with main da479d9). Environment: Windows 11, debug build,
 lab under `D:\WoWSyncLab\R12-app\` (synthetic `_forever_` install, lab provider and state; every launch used
 `--dev --install --state --provider` and `WOWSYNC_LOG` in the lab).
 
@@ -13,44 +13,58 @@ no `tray: quit` line is written. Contributors: `tray_event` returned silently wi
 `quit_sheet_for` gave no sheet and only the main view drew sheets; quit actions were not logged.
 
 Fix: tray items are created once and updated in place; every tray click and quit step is logged; Quit begins at
-once and shows a live "Finishing: <step>" sheet (also in setup) with "Keep running"; a 1 s fallback opens the
-sheet if a quit is still pending; the runtime hub's `request_quit`/`quit_ready`/`quit_wait` supply the step text.
+once and shows a live "Finishing: <step>" sheet (also in setup) with "Keep running" (which now also calls the
+hub's `cancel_quit`); a 1 s fallback opens the sheet if a quit is still pending.
 
-Live confirmation on the new build (Ctrl+Q, a tray popup cannot be driven with UI Automation): during a 5.5 GB
-"Publishing BigFour: 43 of 1,465 files" pass, `app.log` shows `act Quit`, `quit requested (quit chosen)`,
-`quit: waiting, Finishing: Publishing BigFour: 43 of 1,465 files, 156.0 MB of 5.5 GB…`, `quit: safe to stop,
-exiting` and the process exited within the same second. The "still waiting" sheet was therefore not seen on
-screen (the publish stops at once); it is covered by model tests. The tray popup itself was not exercised.
+Live confirmation on the new build (Ctrl+Q; a tray popup cannot be driven with UI Automation): during a 7.1 GB
+"Publishing BigFive: 49 of 1,867 files in this pass" pass, `app.log` shows `act Quit`, `quit requested (quit
+chosen)`, `quit: waiting, Finishing: Publishing BigFive: 49 of 1,867 files in this pass, 180.0 MB of 7.1 GB. WoW
+Sync will close when it's safe.`, then the **hub's own lines** `quit requested` and `ready to quit after 72 ms`
+(now reaching the app log through `set_log_sink`), `quit: safe to stop, exiting`. The process exited at once, so
+the "still waiting" sheet was not capturable on screen (covered by model tests); the tray popup was not driven.
 
 ## Done
 
-- Progress text (all from `progress_ui::text`, so headline, Overview, tray tooltip and quit sheet agree):
-  "Checking files: N of N", "Working out what to update", "Publishing BigTwo: 167 of 661 files, 494.0 MB of
-  2.4 GB". Lab: `publishing-progress.png`. Never "Waiting"/"Sync now" while a pass runs ("Syncing…", button
-  disabled).
-- Quit-wait text from the runtime hub (`live_quit_text`), model fallback when the hub has none.
-- Log tab: `log-tab-during-publish.png`.
-- Computer and group panel wired to the runtime interface (info, groups, check WoW / Dropbox folder, change WoW,
-  change Dropbox, switch group; inline confirmation card; success/failure notice; WoW running blocks WoW-folder
-  change and switch). Refreshed when App settings opens.
-- `history_ui::what_text` for combined records: "several add-ons" / "several add-ons removed" (was empty).
-- Version 0.4.1, `docs/release/v0.4.1.md`, required-cases section `R12-app`.
+- Progress text (all from `progress_ui::text`): "Checking files: N of N", "Publishing BigFive: 27 of 1,867
+  files in this pass, 92.0 MB of 7.1 GB". Never "Waiting"/"Sync now" while a pass runs.
+- Hub wiring: `set_log_sink` (app log, not History), `request_quit`, `quit_ready`, `cancel_quit`, `quit_wait`
+  text in the Quit sheet.
+- Log tab, now following a replaced log whose new file is already longer than the old offset (first-bytes check).
+- Computer and group panel against the real runtime: shows folder, game version, group, computers, groups
+  (`computer-and-group-real.png`, lab data). Confirmations:
+  - an unfamiliar WoW folder (`needs_guided_confirmation`) and every group switch need the identity and scope
+    boxes ticked (setup wording, with eligible/blocked counts); the confirm button stays disabled until then, and
+    the runtime receives exactly the ticked flags and the digest;
+  - a cross-variant switch or a folder of another variant shows a refusal with no confirm button;
+  - the switch text says local group files are archived, not deleted, and history is kept.
+- `history_ui::what_text` for combined records no longer empty.
+- Version 0.4.1, `docs/release/v0.4.1.md` (known limits included), required-cases section `R12-app`.
 
-## Computer and group: what was and was not verified
+## Not verified live
 
-The runtime bodies were still "not available yet" on main 1bac2e5. In the lab the panel shows "This computer's
-setup could not be read: not available yet" plainly and logs a WARN (`computer-and-group-not-available-yet.png`).
-**The real change/confirm/switch flows were not exercised live**; only the pure mapping, confirmations and
-blocking are tested (`computer_group::tests`). Re-check once the runtime bodies land.
+The native folder picker cannot be driven by UI Automation, so the guided confirmation card with ticks, the
+cross-variant refusal and a real group switch were checked only through the pure model tests
+(`computer_group::tests`) and the runtime's own tests, not clicked in the app. No Quit-sheet-while-waiting
+screenshot (see above).
+
+## "1,063 files" while one add-on publishes
+
+Explained, not a bug: the runtime's `PublishProgress` counts files for the whole pass; the name is the add-on being
+sent now. The text now says "in this pass" when a name is shown ("Publishing BigFive: 27 of 1,867 files in this
+pass"). Test: `progress_ui` publishing-with-name test.
 
 ## Mutation checks (new tests fail without the fixes)
 
-- `quit_sheet_for` reverted to the old behaviour and tray sync label to "Sync now": 5 model tests failed
-  (`a_quit_during_setup_never_opens_a_sheet_that_setup_cannot_draw`, `a_quit_in_setup_or_while_syncing_always_explains_itself`,
-  `a_running_pass_never_reads_waiting_or_offers_sync_now`, `quit_sheet_only_while_applying`,
-  `the_quit_sheet_names_the_step_being_finished`).
-- `what_text` (New,New) returning an empty string: `a_combined_record_never_has_an_empty_what` failed.
-- Computer and group / quit-wait wiring tests were not mutated (new pure functions, no prior behaviour).
+- `quit_sheet_for` old behaviour / tray "Sync now" label: 5 model tests failed (round 2).
+- `what_text` (New,New) empty: `a_combined_record_never_has_an_empty_what` failed (round 2).
+- `may_confirm` requiring only one tick (`||`): `an_unfamiliar_wow_folder_needs_both_ticks_…`,
+  `a_switch_needs_ticks_and_says_local_files_are_archived` failed.
+- Cross-variant refusal disabled: `a_switch_to_another_game_version_is_refused_plainly` failed (together with the
+  previous mutation, 3 tests failed in that run).
+- Head-bytes rotation check removed: `a_replacement_log_already_longer_than_the_old_one_is_still_read_from_its_start`
+  failed.
+- `quit_wait_text_with` ignoring the runtime text: `the_service_account_of_the_wait_wins_when_it_has_one` failed.
+- All mutations were reverted; the final tests pass.
 
 ## Verify
 
@@ -59,27 +73,23 @@ Final results are in the reply (offline and native tiers, Windows).
 ## Decisions made
 
 - Tail the log file instead of an in-memory ring: one source of truth; "Open log file" shows what the tab shows.
+- Rotation: compare the first 64 bytes as well as the size (alternative: file id, not portable).
 - Stable tray menu instead of rebuilding it (alternative: debounce rebuilds; still unsafe with a popup open).
 - Quit starts immediately and the sheet only offers "Keep running" (alternative: wait for confirmation).
 - WoW running blocks changing the WoW folder and switching group, not the Dropbox folder change.
 - Inline confirmation card in the panel instead of a modal sheet (sheets block every other action).
-- Confirming the card sets identity and scope confirmation on WoW-folder change and group switch, because the
-  card states the folder/group; for an unfamiliar client this is weaker than guided enrollment (see open issues).
-- A switch first runs `check_wow_folder` on the current folder to obtain the digest the switch needs.
-- Old test `a_quit_during_setup_never_opens_a_sheet_that_setup_cannot_draw` kept by name with the new contract.
+- Guided consent in the card reuses the setup tick wording; ticks are sent as the identity/scope flags (never forced
+  true); a switch always requires them because it enrolls; a familiar WoW folder needs none.
+- Cross-variant refusal is decided in the app from the listed group's variant and again by the runtime.
+- Hub log lines go to the app log through an app-side sink; the sink never calls the hub.
+- Publishing counts keep pass-wide numbers and say so, rather than hiding them.
 
 ## Requests to runtime
 
-- Real bodies for `computer_info`, `list_groups`, `check_wow_folder`, `change_wow_folder`,
-  `check_provider_folder`, `change_provider_folder`, `switch_group`.
-- Log lines at progress milestones during a long publish: `app.log` shows nothing between `phase: publishing`
-  and `published …` (the hub's quit lines did not appear in the app log either).
-- Confirm that a switch needs no extra guided enrollment beyond the flags and digest the app sends.
+- None open. (Earlier requests for real operations and log milestone lines were met.)
 
 ## Open issues
 
-- Log-tail rotation detection can miss lines if the new file outgrows the old offset between polls.
-- Unfamiliar-client (`needs_guided_confirmation`) confirmation is the single card, not guided enrollment.
-- The Overview shows per-add-on counts for the whole add-on set ("1,063 files") when one add-on publishes;
-  a runtime figure, not checked further.
-- No old-build repro; tray popup not driven.
+- Tray popup not driven; guided card and real switch not clicked in the app (native picker).
+- Rotation: a replacement with identical first 64 bytes and longer than the old offset is read from the old position.
+- `list_groups` may count a retired member (runtime limit, documented).
