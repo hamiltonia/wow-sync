@@ -7,11 +7,11 @@ use wow_sync_adapters::fs_install::{InstallArea, InstallLock, Slot as AdSlot};
 use wow_sync_adapters::fs_safe::{ReparsePolicy, Root};
 use wow_sync_adapters::fs_scan::{snapshot_folder, ScannedFile, Snapshot};
 use wow_sync_adapters::localstate::LocalState;
-use wow_sync_adapters::provider::{ObjectObs, ProviderRoot};
+use wow_sync_adapters::provider::{ObjectObs, ObjectProbe, ProviderRoot};
 use wow_sync_adapters::{FsError, FsErrorKind};
 use wow_sync_core::exec::{
-    ApplyEffects, EffectError, EffectErrorKind, ObjectStat, PublishEffects, SettingsSlot, Slot,
-    SlotObs,
+    ApplyEffects, EffectError, EffectErrorKind, ObjectCheck, ObjectStat, PublishEffects,
+    SettingsSlot, Slot, SlotObs,
 };
 use wow_sync_core::hash::tree_hash;
 use wow_sync_core::ids::ComputerId;
@@ -494,6 +494,30 @@ impl PublishEffects for RealEffects<'_> {
         }
     }
 
+    fn check_published(&mut self, obj: &ObjectRef) -> Result<ObjectCheck, EffectError> {
+        self.check_yield()?;
+        if let Some(p) = &self.publishing {
+            let folder = match &obj.source {
+                ObjectSource::Folder { folder, .. } => Some(folder.as_str()),
+                ObjectSource::Bytes(_) => None,
+            };
+            p.step_for(folder, obj.size);
+        }
+        self.just_hashed = None;
+        Ok(
+            match self
+                .provider
+                .probe_object(&obj.rel, obj.size, obj.expect.0, OBJECT_LIMIT)
+                .map_err(map_err)?
+            {
+                ObjectProbe::Missing => ObjectCheck::Missing,
+                ObjectProbe::CloudOnly => ObjectCheck::Unverifiable,
+                ObjectProbe::Ok => ObjectCheck::VerifiedOk,
+                ObjectProbe::Replace => ObjectCheck::Corrupt,
+            },
+        )
+    }
+
     fn hash_object(&mut self, rel: &str) -> Result<Sha256, EffectError> {
         if let Some((r, h)) = self.just_hashed.take() {
             if r == rel {
@@ -841,6 +865,10 @@ impl<E: PublishEffects> PublishEffects for Faulty<'_, E> {
     fn hash_object(&mut self, rel: &str) -> Result<Sha256, EffectError> {
         self.read_gate()?;
         self.inner.hash_object(rel)
+    }
+    fn check_published(&mut self, obj: &ObjectRef) -> Result<ObjectCheck, EffectError> {
+        self.read_gate()?;
+        self.inner.check_published(obj)
     }
     fn put_object(&mut self, obj: &ObjectRef) -> Result<(u64, i128), EffectError> {
         self.effect_gate()?;
@@ -1340,6 +1368,7 @@ mod tests {
             rel: "objects/none".into(),
             kind: wow_sync_core::plan::ObjectKind::Blob,
             expect: sha256(b"x"),
+            size: 1,
             source: wow_sync_core::plan::ObjectSource::Bytes(b"x".to_vec()),
         };
         assert!(yielded(fx.put_object(&obj)));

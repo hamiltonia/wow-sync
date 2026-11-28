@@ -624,6 +624,18 @@ pub(crate) fn settings_published(
     rec
 }
 
+/// "36 add-ons: A, B, C, D, E and 31 more": the count plus the first few names, so an
+/// aggregate record never reads as an empty list.
+pub fn names_text<'a>(names: impl Iterator<Item = &'a str>, show: usize) -> String {
+    let all: Vec<&str> = names.collect();
+    let shown: Vec<&str> = all.iter().copied().take(show).collect();
+    let more = all.len().saturating_sub(show);
+    match more {
+        0 => format!("{} add-ons: {}", all.len(), shown.join(", ")),
+        n => format!("{} add-ons: {} and {n} more", all.len(), shown.join(", ")),
+    }
+}
+
 /// Records for add-on folders this pass published: new or changed against the previously
 /// published state (file by file, using `prev_files`), minus the folders this same pass
 /// installed or removed for a peer. An add-on gone from `present` that the previous state
@@ -704,7 +716,7 @@ pub(crate) fn published(
     let mut all = base(
         stamp,
         ChangeKind::Published,
-        format!("{} add-ons", out.len()),
+        names_text(out.iter().map(|r| r.name.as_str()), 5),
         out.iter()
             .take(MAX_RECORD_PATHS)
             .flat_map(|r| r.folders.clone())
@@ -725,6 +737,17 @@ pub(crate) fn published(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_names_read_as_a_count_and_a_few_names() {
+        let n: Vec<String> = (1..=8).map(|i| format!("Addon{i}")).collect();
+        let t = names_text(n.iter().map(|s| s.as_str()), 5);
+        assert_eq!(
+            t,
+            "8 add-ons: Addon1, Addon2, Addon3, Addon4, Addon5 and 3 more"
+        );
+        assert_eq!(names_text(["A", "B"].into_iter(), 5), "2 add-ons: A, B");
+    }
 
     #[test]
     fn record_text_never_carries_texture_or_colour_codes() {

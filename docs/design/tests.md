@@ -100,7 +100,9 @@ Notes on the exec cases (all with `FakeEffects`):
   untouched and that the other ops removed only their own directories.
 - `same_size_mtime_corrupt_object_rehashed_and_replaced` (M-05): an existing
   provider object is corrupted keeping size and mtime; publish hashes it,
-  replaces it and only then writes the state record.
+  replaces it and only then writes the state record (the core default; the real
+  publisher relaxes this per D-34 Q12-1, covered by
+  `provider::tests::probe_trusts_length_but_rereads_after_a_change_and_never_hashes_otherwise`).
 - `pinned_recovery_points_exceed_two_visibly`: three earlier points of
   which one is pinned plus a new apply → three unpinned-or-pinned points
   remain and `StatusView::retained_extra_recovery == 1`.

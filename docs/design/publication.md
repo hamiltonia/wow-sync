@@ -133,9 +133,15 @@ Changing either format is a schema major change.
    `PublishEffects::stat_object`/`hash_object`): `VerifiedOk` only if it is
    `Local` and hashing its bytes **now** gives the expected hash; `Missing`;
    `Corrupt` (local, wrong hash/size); `Unverifiable` (cloud-only).
-   Neither existence nor cached metadata is trusted (M-05, retry 2): every
-   referenced existing object is re-hashed on every publish. Slice cost
-   limitation: a full re-read of referenced provider objects per publish (Q-7).
+   The core default (`exec::check_object`) still re-hashes. The real publisher
+   relaxes M-05 (D-34 Q12-1, run 12): `PublishEffects::check_published` asks the
+   provider adapter's `probe_object`, which reads no bytes. A copy of the wrong
+   length is `Corrupt` (replaced); a copy this process wrote or hashed is
+   `VerifiedOk` while its length and mtime are unchanged and is re-hashed once
+   if either differs; a copy of the right length with no history is trusted.
+   Every blob's hash is still verified when another computer applies it, so a
+   corrupt provider copy is refused there and never installed. The cache is
+   in-process and bounded (200,000 entries, cleared when full).
 3. Upload every blob not `VerifiedOk`: copy the **source file** to a temp
    file in the provider folder, hash the temp file, and only if it equals the
    expected hash rename it over the object path (`put_object`) (content-addressed, so

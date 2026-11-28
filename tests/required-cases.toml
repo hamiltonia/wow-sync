@@ -2023,3 +2023,14 @@ tests = [
     "history_ui::tests::a_settings_row_names_whose_settings_changed",
 ]
 # <<< section: R11-app
+
+# >>> section: R12-runtime
+[[case]]
+id = "R12-runtime:fast-publish-and-progress"
+tier = "offline"
+tests = [
+    "provider::tests::probe_trusts_length_but_rereads_after_a_change_and_never_hashes_otherwise",
+    "tracking::tests::publishing_progress_names_the_addon_and_counts_bytes",
+    "changes::tests::many_names_read_as_a_count_and_a_few_names",
+]
+# <<< section: R12-runtime
