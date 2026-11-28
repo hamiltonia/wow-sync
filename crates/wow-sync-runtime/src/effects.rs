@@ -592,7 +592,11 @@ impl ApplyEffects for RealEffects<'_> {
     }
 
     fn should_stop(&self) -> bool {
-        self.check_yield().is_err()
+        // Only a quit (or another real stop request) ends an apply between add-ons; a waiting
+        // UI command interrupts reads and uploads, never a partly done apply (F-3).
+        self.yield_to
+            .as_ref()
+            .is_some_and(|c| c.cancel.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     fn lock(&mut self) -> Result<(), EffectError> {
@@ -1373,6 +1377,46 @@ mod tests {
             .store(false, std::sync::atomic::Ordering::Relaxed);
         let done = run_apply(&plan, &mut lab.fx(&mut act).yielding_to(ctl));
         assert!(!done.packages.is_empty(), "the next pass carries on");
+    }
+
+    #[test]
+    fn a_waiting_ui_command_never_stops_an_apply_between_add_ons_and_a_quit_reports_the_rest() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let lab = Lab::new();
+        let plan = lab.plan(OpKind::Apply);
+        let ctl = wow_sync_adapters::fs_scan::ScanCtl {
+            interrupt: Some(Default::default()),
+            ..Default::default()
+        };
+        let i = ctl.interrupt.clone().unwrap();
+        i.armed.store(true, Relaxed);
+        i.pending.store(true, Relaxed);
+        let (mut act, _h) = ScriptedActivity::new(Activity::NotRunning);
+        let all = run_apply(&plan, &mut lab.fx(&mut act).yielding_to(ctl.clone()));
+        assert_eq!(all.packages.len(), plan.packages.len());
+        assert!(
+            all.packages
+                .iter()
+                .all(|(_, r)| matches!(r, PackageResult::Applied { .. })),
+            "{:?}",
+            all.packages
+        );
+
+        let lab = Lab::new();
+        let plan = lab.plan(OpKind::Apply);
+        ctl.cancel.store(true, Relaxed);
+        let (mut act, _h) = ScriptedActivity::new(Activity::NotRunning);
+        let quit = run_apply(&plan, &mut lab.fx(&mut act).yielding_to(ctl));
+        assert_eq!(quit.packages.len(), plan.packages.len(), "all are reported");
+        for (_, r) in &quit.packages {
+            assert!(
+                !matches!(
+                    r,
+                    PackageResult::Skipped(Explanation::NotAvailableYet { .. })
+                ),
+                "left over is postponed, not unavailable: {r:?}"
+            );
+        }
     }
 
     struct TrustingStub {

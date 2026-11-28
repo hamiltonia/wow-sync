@@ -526,8 +526,10 @@ pub fn run_apply(plan: &ApplyPlan, fx: &mut impl ApplyEffects) -> ApplyOutcome {
     }
     let mut ordered: Vec<&PackageApply> = plan.packages.iter().collect();
     ordered.sort_by(|a, b| a.package.cmp(&b.package));
-    for p in ordered {
-        if !out.packages.is_empty() && fx.should_stop() {
+    let mut stopped_at = None;
+    for (i, p) in ordered.iter().enumerate() {
+        if i > 0 && fx.should_stop() {
+            stopped_at = Some(i);
             break;
         }
         let (result, stop) = apply_package(plan, p, fx);
@@ -535,6 +537,16 @@ pub fn run_apply(plan: &ApplyPlan, fx: &mut impl ApplyEffects) -> ApplyOutcome {
         if stop.is_some() {
             out.stopped = stop;
             break;
+        }
+    }
+    if let Some(i) = stopped_at {
+        for p in &ordered[i..] {
+            out.packages.push((
+                p.package.clone(),
+                PackageResult::Skipped(Explanation::Postponed {
+                    package: p.package.as_str().to_string(),
+                }),
+            ));
         }
     }
     out
@@ -583,8 +595,8 @@ fn apply_package(plan: &ApplyPlan, p: &PackageApply, fx: &mut impl ApplyEffects)
             return abort_staging(
                 fx,
                 &mut j,
-                PackageResult::Skipped(Explanation::NotAvailableYet {
-                    missing: Vec::new(),
+                PackageResult::Skipped(Explanation::Postponed {
+                    package: name.clone(),
                 }),
                 None,
             );
@@ -1607,8 +1619,8 @@ fn apply_package_v2(plan: &ApplyPlan, p: &PackageApply, fx: &mut impl ApplyEffec
             return abort_staging_v2(
                 fx,
                 &mut j,
-                PackageResult::Skipped(Explanation::NotAvailableYet {
-                    missing: Vec::new(),
+                PackageResult::Skipped(Explanation::Postponed {
+                    package: name.clone(),
                 }),
                 None,
             );

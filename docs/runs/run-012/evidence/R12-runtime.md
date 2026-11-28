@@ -87,3 +87,51 @@ maximum 71.5 MiB (limit 100 MiB). Method: `Start-Process publish_lab.exe` and po
 - A single very large file copy cannot be interrupted mid-file.
 - `list_groups` counts member records not marked retired; a computer that left may still be counted until its record is updated.
 - B's first apply is bound by per-blob hash verification (kept on purpose) and Defender scanning.
+## Review fixes (F-1, F-2, F-3, F-5)
+
+F-2 interface commit: 508fd69.
+
+### F-1: same-size corrupt shared object
+
+- `probe_object` no longer trusts an object by length. It is trusted only when the machine's remembered check has the same size and mtime and is under 3 days old; anything else is hashed in full and a mismatch is replaced.
+- The remembered checks are persisted in the state folder (`provider-verified.txt`, loaded when the service first publishes, saved after each publish step); bounded at 200,000 entries (oldest tenth dropped); the aged re-check is budgeted to 256 MiB per hour.
+- Tests: `e2e::tests::review_fixes::a_same_size_corrupt_object_is_repaired_by_the_next_publish_and_the_peer_converges` (same size, mtime preserved, cache lost, restart), `...a_remembered_object_that_was_not_checked_for_days_is_hashed_again`, and the adapter tests in `provider::tests`.
+- Limit: a copy damaged keeping size and mtime right after a check stays unseen until the 3-day re-check; the peer still refuses it at apply (hash check), so nothing corrupt is installed.
+
+Measured on the owner-size lab (35,741 objects, 3.5 GiB, hot disk cache):
+
+| Step | Time | Provider objects reread |
+|---|---|---|
+| First publish after a restart, with the persisted file | 2.9 s | 0 |
+| Same, no change | 0.6 s | 0 |
+| First publish after a restart, file missing (upgrade, lost state) | 11.5 s | 35,741 (3,579 MiB) |
+| First publish of a new group (re-run) | 69.4 s | 0 |
+| No change / one add-on / 40 add-ons | 0.37 s / 3.0 s / 3.3 s | 0 |
+| B first apply | 458 s | - |
+
+Memory in the re-run: sampled private memory, peak 71.9 MiB.
+
+### F-2: settings source after a folder change
+
+- Interface changes:
+  - New exported `SettingsSourceChoice {KeepGroupSettings, PushThisFolder}` and `SettingsSourcePending {since_unix_ms, folder}`.
+  - New `SliceService::settings_source_pending() -> Option<SettingsSourcePending>` and `resolve_settings_source(choice) -> Result<String, ServiceError>`.
+  - While a choice is pending, no settings are captured, published or applied, and `ShareSettingsWhenReady`, `ShareSettingsNow` and `ShareSettings` fail with "choose where this computer's settings come from first".
+  - `change_wow_folder` records the pending state only when this computer holds settings authority with settings consent on. State file: `settings-source-<group>.json`.
+- `KeepGroupSettings` (recommended default): the group's settings are applied here; the local ones are kept as recovery copies. `PushThisFolder` publishes this folder's settings as the next automatic revision.
+- Tests: `review_fixes::{after_a_folder_change_the_master_publishes_no_settings_until_a_choice_is_made, keeping_the_groups_settings_applies_them_here_and_keeps_the_local_copy, pushing_this_folder_is_an_explicit_choice_that_reaches_the_group}`.
+
+### F-3: only Quit stops an apply
+
+- `RealEffects::should_stop` follows the quit flag only; a waiting UI command no longer aborts an apply between add-ons.
+- New `Explanation::Postponed {package}` ("will be updated on the next sync; the app was closing") replaces "not available yet" for add-ons left after a quit.
+- Test: `effects::tests::a_waiting_ui_command_never_stops_an_apply_between_add_ons_and_a_quit_reports_the_rest`.
+
+### F-5: WoW running at the new folder
+
+- `change_wow_folder` refuses when the game runs from the new folder. Test: `review_fixes::a_folder_change_is_refused_while_the_game_runs_from_the_new_folder`.
+
+### Decisions made (review round)
+
+- `PushThisFolder` goes through the normal automatic publish path, as a revision, not a `build_push` record.
+- The 3-day / 256 MiB-per-hour re-check values are my choice; they bound the cost while limiting how long an invisible same-mtime corruption survives.

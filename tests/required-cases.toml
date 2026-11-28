@@ -2062,6 +2062,19 @@ tests = [
     "e2e::tests::computer_group_ops::list_groups_only_reads",
     "e2e::tests::computer_group_ops::switching_group_leaves_the_old_one_and_joins_the_new_one",
 ]
+
+[[case]]
+id = "R12-runtime:review-fixes"
+tier = "offline"
+tests = [
+    "e2e::tests::review_fixes::a_same_size_corrupt_object_is_repaired_by_the_next_publish_and_the_peer_converges",
+    "e2e::tests::review_fixes::a_remembered_object_that_was_not_checked_for_days_is_hashed_again",
+    "e2e::tests::review_fixes::after_a_folder_change_the_master_publishes_no_settings_until_a_choice_is_made",
+    "e2e::tests::review_fixes::keeping_the_groups_settings_applies_them_here_and_keeps_the_local_copy",
+    "e2e::tests::review_fixes::pushing_this_folder_is_an_explicit_choice_that_reaches_the_group",
+    "e2e::tests::review_fixes::a_folder_change_is_refused_while_the_game_runs_from_the_new_folder",
+    "effects::tests::a_waiting_ui_command_never_stops_an_apply_between_add_ons_and_a_quit_reports_the_rest",
+]
 # <<< section: R12-runtime
 
 # >>> section: R12-app

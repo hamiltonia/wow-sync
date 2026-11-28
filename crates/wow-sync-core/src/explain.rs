@@ -121,6 +121,10 @@ pub enum Explanation {
     Interrupted {
         package: String,
     },
+    /// Left for the next sync because the owner asked to quit: nothing was started.
+    Postponed {
+        package: String,
+    },
     ConfirmedBy {
         computers: Vec<ComputerId>,
     },
@@ -302,6 +306,9 @@ pub fn render_named(e: &Explanation, name_of: &dyn Fn(&ComputerId) -> String) ->
         Interrupted { package } => format!(
             "updating {package} was interrupted; it will be finished or restored on the next sync"
         ),
+        Postponed { package } => {
+            format!("{package} will be updated on the next sync; the app was closing")
+        }
         ConfirmedBy { computers } => {
             let names: Vec<String> = computers.iter().map(name_of).collect();
             format!("applied and reported by {}", names.join(", "))
