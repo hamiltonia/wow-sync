@@ -408,6 +408,88 @@ struct HubInner {
     seq: u64,
     last_emit: Option<Instant>,
     min_interval: Duration,
+    log: Option<LogSink>,
+    quit_at: Option<Instant>,
+    last_phase: Option<Phase>,
+    last_periodic: Option<Instant>,
+    periodic: Duration,
+}
+
+/// Receives the plain-text lines the hub writes about long steps and quitting.
+pub type LogSink = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// How often a long step writes a progress line to the log.
+const PERIODIC: Duration = Duration::from_secs(10);
+
+impl Phase {
+    /// Plain words for what the step is doing, for the status line and the log.
+    pub fn label(self) -> &'static str {
+        match self {
+            Phase::Scanning => "scanning add-ons",
+            Phase::Deciding => "deciding what to change",
+            Phase::Staging => "preparing downloads",
+            Phase::Installing => "installing",
+            Phase::Removing => "removing",
+            Phase::Publishing => "publishing changes",
+            Phase::Settings => "syncing settings",
+            Phase::Idle => "idle",
+        }
+    }
+
+    /// Steps that change files or the shared folder and can run for a long time.
+    pub fn is_long_write(self) -> bool {
+        matches!(
+            self,
+            Phase::Staging
+                | Phase::Installing
+                | Phase::Removing
+                | Phase::Publishing
+                | Phase::Settings
+        )
+    }
+}
+
+impl ProgressEvent {
+    /// "publishing changes: BagBrother, 20 of 45"; no counts when none are known.
+    pub fn describe(&self) -> String {
+        let mut s = self.phase.label().to_string();
+        if let Some(c) = self.current.as_deref().filter(|c| !c.is_empty()) {
+            s.push_str(&format!(": {c}"));
+        }
+        if self.items_total > 0 {
+            s.push_str(&format!(", {} of {}", self.items_done, self.items_total));
+        }
+        s
+    }
+}
+
+/// What a pending quit is waiting for, so the window can say "Finishing ...".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuitWait {
+    /// The step, such as "publishing changes".
+    pub step: String,
+    /// The add-on it is on, if any.
+    pub current: Option<String>,
+    pub items_done: u64,
+    pub items_total: u64,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// Milliseconds since the quit was requested.
+    pub waited_ms: u64,
+}
+
+impl QuitWait {
+    /// "Finishing publishing changes: BagBrother, 20 of 45".
+    pub fn text(&self) -> String {
+        let mut s = format!("Finishing {}", self.step);
+        if let Some(c) = self.current.as_deref().filter(|c| !c.is_empty()) {
+            s.push_str(&format!(": {c}"));
+        }
+        if self.items_total > 0 {
+            s.push_str(&format!(", {} of {}", self.items_done, self.items_total));
+        }
+        s
+    }
 }
 
 impl ProgressHub {
@@ -424,7 +506,80 @@ impl ProgressHub {
                 seq: 0,
                 last_emit: None,
                 min_interval,
+                log: None,
+                quit_at: None,
+                last_phase: None,
+                last_periodic: None,
+                periodic: PERIODIC,
             })),
+        }
+    }
+
+    /// Where start, periodic, finish and quit lines go. The sink must not call the hub.
+    pub fn set_log_sink(&self, sink: LogSink) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.log = Some(sink);
+        }
+    }
+
+    /// Changes the gap between periodic progress lines (tests).
+    pub fn set_periodic(&self, every: Duration) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.periodic = every;
+        }
+    }
+
+    /// The user asked to quit: starts the clock and logs what, if anything, it waits for.
+    pub fn request_quit(&self) {
+        let Ok(mut g) = self.inner.lock() else { return };
+        if g.quit_at.is_some() {
+            return;
+        }
+        g.quit_at = Some(Instant::now());
+        Self::write_log(&g, "quit requested");
+        if let Some(e) = g.latest.as_ref().filter(|e| e.phase.is_long_write()) {
+            let line = format!("waiting for {}", e.describe());
+            Self::write_log(&g, &line);
+        }
+    }
+
+    /// The user chose to keep running.
+    pub fn cancel_quit(&self) {
+        if let Ok(mut g) = self.inner.lock() {
+            if g.quit_at.take().is_some() {
+                Self::write_log(&g, "quit cancelled");
+            }
+        }
+    }
+
+    /// Logs "ready to quit after N ms" and returns N; `None` if no quit was requested.
+    pub fn quit_ready(&self) -> Option<u64> {
+        let mut g = self.inner.lock().ok()?;
+        let ms = g.quit_at.take()?.elapsed().as_millis() as u64;
+        Self::write_log(&g, &format!("ready to quit after {ms} ms"));
+        Some(ms)
+    }
+
+    /// What a requested quit is waiting for right now; `None` when no quit is pending or
+    /// nothing long is running.
+    pub fn quit_wait(&self) -> Option<QuitWait> {
+        let g = self.inner.lock().ok()?;
+        let at = g.quit_at?;
+        let e = g.latest.as_ref().filter(|e| e.phase.is_long_write())?;
+        Some(QuitWait {
+            step: e.phase.label().to_string(),
+            current: e.current.clone(),
+            items_done: e.items_done,
+            items_total: e.items_total,
+            bytes_done: e.bytes_done,
+            bytes_total: e.bytes_total,
+            waited_ms: at.elapsed().as_millis() as u64,
+        })
+    }
+
+    fn write_log(g: &HubInner, line: &str) {
+        if let Some(l) = &g.log {
+            l(line);
         }
     }
 
@@ -466,6 +621,21 @@ impl ProgressHub {
         g.seq += 1;
         event.seq = g.seq;
         g.last_emit = Some(Instant::now());
+        let phase = event.phase;
+        if g.last_phase != Some(phase) {
+            if let Some(prev) = g.last_phase.filter(|p| p.is_long_write()) {
+                Self::write_log(g, &format!("finished {}", prev.label()));
+            }
+            if phase.is_long_write() {
+                Self::write_log(g, &format!("started {}", phase.label()));
+                g.last_periodic = Some(Instant::now());
+            }
+            g.last_phase = Some(phase);
+        } else if phase.is_long_write() && g.last_periodic.is_none_or(|t| t.elapsed() >= g.periodic)
+        {
+            Self::write_log(g, &event.describe());
+            g.last_periodic = Some(Instant::now());
+        }
         g.subscribers.retain(|s| s.send(event.clone()).is_ok());
         g.latest = Some(event);
     }
