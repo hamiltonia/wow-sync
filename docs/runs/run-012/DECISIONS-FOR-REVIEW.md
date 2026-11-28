@@ -15,3 +15,7 @@ unless marked otherwise.
 | OD-08 | 2026-11-28 | Changing the provider folder accepts only the same group and enrollment id and never creates a group. | Prevents accidental forks or new groups. | Yes |
 | OD-09 | 2026-11-28 | Leaving a group archives group-scoped local files instead of deleting them. If enrolling in the new group fails after retirement, the computer stays retired and setup can resume. | Recoverable, no silent data loss. | Yes |
 | OD-10 | 2026-11-28 | The runtime does not write quit progress into History; the app sends it to the log file. | Avoids flooding History. | Yes |
+| OD-11 | 2026-11-28 | An unfamiliar WoW folder and every group switch need two guided ticks (identity, add-on scope) before Confirm is enabled; they reuse the setup wording and are never pre-ticked. | SPEC guided-enrollment rule; a switch enrolls. | No (safety) |
+| OD-12 | 2026-11-28 | A cross-variant switch is refused in the app as well as in the runtime, with no confirm button. | Defence in depth at a safety boundary. | No (safety) |
+| OD-13 | 2026-11-28 | Publishing progress keeps pass-wide file counts and labels them "in this pass" next to the current add-on name. | The count was correct but read as per add-on. | Yes |
+| OD-14 | 2026-11-28 | The log tail detects a replaced log by size and first 64 bytes. | Cheap; the remaining edge case is documented. | Yes |
