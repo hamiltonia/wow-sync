@@ -46,15 +46,16 @@ pub use effects::{FaultPlan, Faulty, Hooks, RealEffects};
 pub use history::{
     changes_by_pass, changes_for_package, history, recent_changes, record_change, ChangeKind,
     ChangeReason, ChangeRecord, ChangeSource, FileCounts, HistoryItem, IncomingSummary, PassGroup,
-    Phase, ProgressEvent, ProgressHub, VersionLabel, MAX_RECORDS, MAX_RECORD_PATHS,
+    Phase, ProgressEvent, ProgressHub, QuitWait, VersionLabel, MAX_RECORDS, MAX_RECORD_PATHS,
 };
 pub use notices::{CycleOutcome, DataAtRisk, NoticeRunner, RiskKind};
 pub use restore_flow::{RestoreProgress, RestoreState, RestoreWait};
 pub use rollback_flow::{RollbackOutcome, RollbackOutcomeKind, RollbackRefusal};
 pub use service::{
-    AppliedLine, EnrollPreview, EnrollRequest, GroupInfo, HashCache, Interrupt, JoinChoice,
-    PackageLine, PreviewKind, ReconfirmRequest, ScanCtl, ServiceConfig, ServiceError, SliceService,
-    StatusSnapshot, SyncReport,
+    AppliedLine, ComputerInfo, EnrollPreview, EnrollRequest, GroupInfo, GroupListing, HashCache,
+    Interrupt, JoinChoice, MemberInfo, PackageLine, PreviewKind, ProviderFolderCheck,
+    ReconfirmRequest, ScanCtl, ServiceConfig, ServiceError, SliceService, StatusSnapshot,
+    SwitchRequest, SyncReport, WowFolderChange, WowFolderCheck,
 };
 pub use settings_cycle::{
     HeadChoice, HeadKind, PausedFolder, RecoveryCopy, RecoveryKind, SettingsHistoryEntry,

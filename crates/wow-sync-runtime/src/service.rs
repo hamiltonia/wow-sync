@@ -95,6 +95,13 @@ use wow_sync_core::variant::{
 };
 use wow_sync_core::variant::{BlockReason, LayoutReason};
 
+#[path = "computer_group.rs"]
+mod computer_group;
+pub use computer_group::{
+    ComputerInfo, GroupListing, MemberInfo, ProviderFolderCheck, SwitchRequest, WowFolderChange,
+    WowFolderCheck,
+};
+
 /// A refusal in words the owner can act on: what is wrong, then what to do.
 /// `retry` is true only when something outside WoW Sync can change the answer.
 pub fn refuse_text(r: &RefuseReason) -> (String, bool) {
