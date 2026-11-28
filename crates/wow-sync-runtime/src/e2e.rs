@@ -9296,6 +9296,129 @@ mod tests {
             assert_eq!(b.read("Alpha/main.lua").as_deref(), Some("alpha-v1"));
         }
 
+        fn damage_same_size(blob: &Path) {
+            let mtime = std::fs::metadata(blob).unwrap().modified().unwrap();
+            std::fs::write(blob, b"alpha-v2").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(blob)
+                .unwrap()
+                .set_modified(mtime)
+                .unwrap();
+        }
+
+        #[test]
+        fn a_damaged_object_is_repaired_with_nothing_new_to_publish_and_the_peer_converges() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            let mut b = lab.pc("b");
+            a.addon("Alpha", "alpha-v1");
+            let g = a.create();
+            synced(&mut a);
+            let blob = blob_path(&lab, &g, b"alpha-v1");
+            damage_same_size(&blob);
+            wow_sync_adapters::provider::forget_verified_for_tests();
+            let _ = std::fs::remove_file(a.cfg.state_dir.join("provider-verified.txt"));
+            a.restart();
+            for _ in 0..2 {
+                synced(&mut a);
+            }
+            assert_eq!(std::fs::read(&blob).unwrap(), b"alpha-v1", "repaired");
+            b.join(&g);
+            synced(&mut b);
+            assert_eq!(b.read("Alpha/main.lua").as_deref(), Some("alpha-v1"));
+        }
+
+        #[test]
+        fn a_peer_that_cannot_verify_an_object_gets_it_repaired_by_the_publisher() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            let mut b = lab.pc("b");
+            a.addon("Alpha", "alpha-v1");
+            let g = a.create();
+            synced(&mut a);
+            synced(&mut a);
+            // Remembered as good, damaged without a visible change: only the peer notices.
+            damage_same_size(&blob_path(&lab, &g, b"alpha-v1"));
+            b.join(&g);
+            synced(&mut b);
+            assert_eq!(b.read("Alpha/main.lua"), None, "nothing corrupt installed");
+            synced(&mut a);
+            assert_eq!(
+                std::fs::read(blob_path(&lab, &g, b"alpha-v1")).unwrap(),
+                b"alpha-v1",
+                "repaired after the peer's report"
+            );
+            synced(&mut b);
+            synced(&mut b);
+            assert_eq!(b.read("Alpha/main.lua").as_deref(), Some("alpha-v1"));
+        }
+
+        #[test]
+        fn a_future_stamp_in_the_remembered_checks_is_not_believed() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            a.addon("Alpha", "alpha-v1");
+            let g = a.create();
+            synced(&mut a);
+            let blob = blob_path(&lab, &g, b"alpha-v1");
+            // A saved record claiming the object was checked far in the future.
+            let mtime_ns = std::fs::metadata(&blob)
+                .unwrap()
+                .modified()
+                .unwrap()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let root = lab.shared.join("WoWSync");
+            std::fs::write(
+                a.cfg.state_dir.join("provider-verified.txt"),
+                format!(
+                    "wowsync-verified-v1\t{}\n8\t{mtime_ns}\t99999999999999\t{}\n",
+                    root.display(),
+                    layout::blob(&g, &sha256(b"alpha-v1"))
+                ),
+            )
+            .unwrap();
+            damage_same_size(&blob);
+            wow_sync_adapters::provider::forget_verified_for_tests();
+            a.restart();
+            a.addon("Beta", "beta-v1");
+            synced(&mut a);
+            assert_eq!(std::fs::read(&blob).unwrap(), b"alpha-v1", "repaired");
+        }
+
+        #[test]
+        fn an_unreadable_settings_source_file_keeps_the_hold() {
+            let (_lab, mut a, mut b) = master_moved();
+            let dir = a.cfg.state_dir.clone();
+            let file = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| {
+                    p.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with("settings-source-")
+                })
+                .expect("the pending record");
+            std::fs::write(&file, b"{ not json").unwrap();
+            a.restart();
+            assert!(a.svc.settings_source_pending().is_some(), "asked again");
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n"),
+                "the moved folder's settings stay home"
+            );
+            a.svc
+                .resolve_settings_source(SettingsSourceChoice::KeepGroupSettings)
+                .unwrap();
+            assert!(a.svc.settings_source_pending().is_none());
+        }
+
         fn moved_pc(lab: &Lab) -> Pc {
             let moved = lab.pc("moved");
             std::fs::create_dir_all(moved.install.variant_dir.join("WTF/Account/ACC")).unwrap();

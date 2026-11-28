@@ -2074,6 +2074,10 @@ tests = [
     "e2e::tests::review_fixes::pushing_this_folder_is_an_explicit_choice_that_reaches_the_group",
     "e2e::tests::review_fixes::a_folder_change_is_refused_while_the_game_runs_from_the_new_folder",
     "effects::tests::a_waiting_ui_command_never_stops_an_apply_between_add_ons_and_a_quit_reports_the_rest",
+    "e2e::tests::review_fixes::a_damaged_object_is_repaired_with_nothing_new_to_publish_and_the_peer_converges",
+    "e2e::tests::review_fixes::a_peer_that_cannot_verify_an_object_gets_it_repaired_by_the_publisher",
+    "e2e::tests::review_fixes::a_future_stamp_in_the_remembered_checks_is_not_believed",
+    "e2e::tests::review_fixes::an_unreadable_settings_source_file_keeps_the_hold",
 ]
 # <<< section: R12-runtime
 

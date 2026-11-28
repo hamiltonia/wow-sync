@@ -99,10 +99,19 @@ pub fn publish_objects<'a>(
     inv: &'a Inventory,
     group: &'a GroupId,
 ) -> impl Iterator<Item = ObjectRef> + 'a {
+    publish_objects_where(inv, group, |_| true)
+}
+
+/// publish_objects for the folders keep accepts only.
+pub fn publish_objects_where<'a>(
+    inv: &'a Inventory,
+    group: &'a GroupId,
+    keep: impl Fn(&crate::inventory::FolderState) -> bool + 'a,
+) -> impl Iterator<Item = ObjectRef> + 'a {
     let mut seen: std::collections::HashSet<(bool, Sha256)> = std::collections::HashSet::new();
     inv.folders
         .iter()
-        .filter(|f| f.transfer_eligible())
+        .filter(move |f| f.transfer_eligible() && keep(f))
         .filter_map(|f| f.tree.map(|t| (f, t)))
         .flat_map(move |(f, tree)| {
             let mut out: Vec<ObjectRef> = Vec::new();

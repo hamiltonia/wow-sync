@@ -145,7 +145,13 @@ Changing either format is a schema major change.
    path, size, mtime and when hashed) so a restart does not hash everything
    again; aged entries are re-hashed within a budget of 256 MiB per hour.
    A copy damaged while keeping size and mtime right after a check is found
-   by that rolling re-check, not at once.
+   by that rolling re-check, not at once. The re-check runs on idle passes too,
+   not only when something is published: every 10 minutes the publisher walks its
+   own objects (from a saved position, stopping when the hour's budget is spent).
+   When a peer's apply report says a package failed, the publisher distrusts and
+   re-hashes that package's objects on its next pass and re-uploads a bad one,
+   ahead of the sweep; the pass notes "repaired N shared files". A remembered
+   stamp later than now is not believed (the object is hashed again).
    Every blob's hash is still verified when another computer applies it, so a
    corrupt provider copy is refused there and never installed. The cache is
    bounded (200,000 entries; the oldest tenth is dropped when full).
