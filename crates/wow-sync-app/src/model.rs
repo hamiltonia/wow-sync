@@ -2076,6 +2076,22 @@ mod tests {
     }
 
     #[test]
+    fn postponed_update_reads_as_waiting_for_the_next_sync() {
+        use wow_sync_core::explain::{render, Explanation as E};
+        let e = E::Postponed {
+            package: "Demo".into(),
+        };
+        let s = addon_story(&world_with(PackageStatus::Interrupted, e.clone()), "demo").unwrap();
+        assert_eq!(s.what, as_sentence(&render(&e)));
+        assert!(s.what.contains("next sync"), "{}", s.what);
+        assert!(
+            !s.what.to_lowercase().contains("not available"),
+            "{}",
+            s.what
+        );
+    }
+
+    #[test]
     fn a_missing_candidate_version_reads_not_available_never_blank() {
         let w = enrolled();
         let cand = |v: &str| Candidate {

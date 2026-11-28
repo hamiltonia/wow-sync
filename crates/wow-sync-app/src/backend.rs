@@ -245,6 +245,9 @@ pub struct Shared {
     pub progress_hub: Option<wow_sync_runtime::ProgressHub>,
     /// What the Settings "Computer and group" section shows, and the answers it waits for.
     pub computer: ComputerShared,
+    /// A settings-source choice waiting for the person (after the settings master's WoW folder
+    /// changed). Settings sync is paused until it is made.
+    pub settings_source: Option<wow_sync_runtime::SettingsSourcePending>,
 }
 
 /// A change made from the "Computer and group" section.
@@ -253,6 +256,7 @@ pub enum ComputerChange {
     WowFolder,
     ProviderFolder,
     SwitchGroup,
+    SettingsSource,
 }
 
 /// The result of the last change, with a counter so it shows once.
@@ -283,6 +287,7 @@ pub enum ComputerCmd {
     CheckProvider(PathBuf),
     ChangeProvider(PathBuf),
     Switch(wow_sync_runtime::SwitchRequest),
+    ResolveSource(wow_sync_runtime::SettingsSourceChoice),
 }
 
 impl Shared {
@@ -508,6 +513,20 @@ fn handle_computer(
                 false
             }
         },
+        ComputerCmd::ResolveSource(choice) => match s.resolve_settings_source(choice) {
+            Ok(d) => {
+                publish(shared, wake, |g| g.settings_source = None);
+                finish(Ch::SettingsSource, Ok(d), shared);
+                true
+            }
+            Err(e) => {
+                finish(Ch::SettingsSource, Err(humane(&e)), shared);
+                publish(shared, wake, |g| {
+                    g.settings_source = s.settings_source_pending()
+                });
+                false
+            }
+        },
         ComputerCmd::Switch(req) => match s.switch_group(&req) {
             Ok(_) => {
                 read_info(s, shared, wake);
@@ -725,8 +744,10 @@ fn refresh_with(
     let (pause, act, settings) = (svc.pause_state(), svc.activity_log(300), svc.app_settings());
     let history = svc.history(300);
     let toggles = svc.toggles();
+    let source = svc.settings_source_pending();
     publish(shared, wake, |g| {
         g.started = true;
+        g.settings_source = source;
         g.toggles = toggles;
         g.snapshot = st;
         g.decisions = decisions;

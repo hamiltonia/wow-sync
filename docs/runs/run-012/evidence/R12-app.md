@@ -65,6 +65,19 @@ pass"). Test: `progress_ui` publishing-with-name test.
   failed.
 - `quit_wait_text_with` ignoring the runtime text: `the_service_account_of_the_wait_wins_when_it_has_one` failed.
 - All mutations were reverted; the final tests pass.
+- Round 5: `keep_label` without "recommended" and "paused" text changed to "continues" each failed
+  `card_pauses_recommends_keep_and_never_shows_a_path`; `Refresh` made interrupting failed
+  `looking_things_up_never_interrupts_a_running_pass`. All reverted.
+
+## Round 5 (F-2, F-3, Postponed)
+
+- F-2: `source_card` model (no path, Keep recommended and primary, Push needs a second confirmation naming every
+  computer, "settings sync is paused"); shown on Overview and in Computer and group while the runtime's
+  `settings_source_pending()` is set (read every pass into `Shared.settings_source`); acts call `resolve_settings_source`.
+- F-3: `interrupts_pass` still right alongside the runtime's quit-only `should_stop`: `interrupt.pending` cancels read
+  scans, so lookups must not set it.
+- `Explanation::Postponed` text comes from core; test shows it reads "next sync", not "not available".
+- Not clicked live: the card needs runtime state that only a real folder change creates (native picker).
 
 ## Verify
 

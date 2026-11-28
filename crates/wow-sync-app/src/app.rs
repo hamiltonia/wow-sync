@@ -116,6 +116,12 @@ pub enum Act {
     CgConfirm,
     CgToggleIdentity,
     CgToggleScope,
+    /// Settings source after a folder change: use the group's settings (recommended).
+    SourceKeepGroup,
+    /// Ask to push this folder's settings; nothing is sent until it is confirmed.
+    SourcePushAsk,
+    SourcePushConfirm,
+    SourcePushBack,
     CgCancel,
     LogJumpToLatest,
     OpenAddon(String),
@@ -266,6 +272,8 @@ pub struct Shell {
     /// Identity and scope ticks of the open Computer and group confirmation.
     pub cg_consent: crate::consent::Consent,
     seen_computer_outcome: u64,
+    /// The push-this-folder choice was asked for and awaits its confirmation.
+    pub source_confirm: bool,
     /// A pause or resume has been sent and not yet seen applied: what was asked for, and when.
     pause_pending: Option<(bool, std::time::Instant)>,
     /// When each add-on was first seen unavailable in this run; kept only while it stays so.
@@ -392,6 +400,7 @@ impl Shell {
             cg: None,
             cg_consent: Default::default(),
             seen_computer_outcome: 0,
+            source_confirm: false,
             pause_pending: None,
             unavailable_since: Default::default(),
             seen_test_mode: 0,
@@ -1077,6 +1086,22 @@ impl Shell {
             Act::CgConfirm => self.cg_confirm(),
             Act::CgToggleIdentity => self.cg_consent.identity = !self.cg_consent.identity,
             Act::CgToggleScope => self.cg_consent.scope = !self.cg_consent.scope,
+            Act::SourceKeepGroup => {
+                log("act settings source: keep the group's settings");
+                self.source_confirm = false;
+                self.send(Cmd::Computer(backend::ComputerCmd::ResolveSource(
+                    wow_sync_runtime::SettingsSourceChoice::KeepGroupSettings,
+                )));
+            }
+            Act::SourcePushAsk => self.source_confirm = true,
+            Act::SourcePushBack => self.source_confirm = false,
+            Act::SourcePushConfirm => {
+                log("act settings source: push this folder's settings (confirmed)");
+                self.source_confirm = false;
+                self.send(Cmd::Computer(backend::ComputerCmd::ResolveSource(
+                    wow_sync_runtime::SettingsSourceChoice::PushThisFolder,
+                )));
+            }
             Act::DismissNotice => self.notice.dismiss(),
             Act::Group(_) if self.group_pending => {}
             Act::Group(a) => match crate::features::gate(&self.w, a.kind()) {
@@ -1357,6 +1382,12 @@ impl Shell {
             .filter(|o| o.seq != self.seen_computer_outcome)
         {
             self.seen_computer_outcome = o.seq;
+            if o.change == backend::ComputerChange::SettingsSource {
+                self.source_confirm = false;
+                let text = crate::computer_group::source_result_notice(o.ok, &o.detail);
+                self.notice.result(self.page, text);
+                return;
+            }
             let change = match (&self.cg, o.change) {
                 (Some(p), _) => p.change.clone(),
                 (None, backend::ComputerChange::WowFolder) => {
@@ -1371,6 +1402,7 @@ impl Shell {
                         name: String::new(),
                     }
                 }
+                (None, backend::ComputerChange::SettingsSource) => return,
             };
             self.notice.result(
                 self.page,

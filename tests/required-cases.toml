@@ -2138,4 +2138,14 @@ tests = [
     "backend::tests::looking_things_up_never_interrupts_a_running_pass",
 ]
 
+[[case]]
+id = "R12-app:settings-source-card-and-postponed-wording"
+tier = "offline"
+tests = [
+    "computer_group::source_card_tests::card_pauses_recommends_keep_and_never_shows_a_path",
+    "computer_group::source_card_tests::pushing_is_a_second_explicit_step_that_names_every_computer",
+    "computer_group::source_card_tests::source_notice_is_plain_either_way",
+    "model::tests::postponed_update_reads_as_waiting_for_the_next_sync",
+]
+
 # <<< section: R12-app

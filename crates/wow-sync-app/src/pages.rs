@@ -113,6 +113,9 @@ impl Shell {
         let wide = self.window_w - if self.window_w < 900.0 { 64.0 } else { 220.0 } - 40.0 >= 820.0;
         let items = need_items(&self.w);
         let mut left: Vec<AnyElement> = Vec::new();
+        if let Some(card) = self.source_card_panel(cx) {
+            left.push(card);
+        }
         if !items.is_empty() {
             let mut rows = Vec::new();
             for (i, it) in items.iter().take(3).enumerate() {
@@ -2767,6 +2770,66 @@ impl Shell {
     }
 
     /// Settings > Computer and group: what this computer is set up with, and the three changes.
+    /// The settings-source decision, when one waits; `None` otherwise.
+    pub fn source_card_panel(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        crate::backend::lock(&self.shared)
+            .settings_source
+            .as_ref()?;
+        let card = crate::computer_group::source_card();
+        let mut v: Vec<AnyElement> = Vec::new();
+        if self.source_confirm {
+            v.push(self.heading(&card.push_confirm_title, 3).into_any_element());
+            for l in &card.push_confirm_lines {
+                v.push(self.muted(l.clone()).into_any_element());
+            }
+            v.push(
+                div()
+                    .flex()
+                    .gap(u(10.))
+                    .child(self.btn(
+                        "source-back",
+                        "Go back",
+                        Bk::Primary,
+                        Act::SourcePushBack,
+                        cx,
+                    ))
+                    .child(self.btn(
+                        "source-push-confirm",
+                        &card.push_confirm_label,
+                        Bk::Secondary,
+                        Act::SourcePushConfirm,
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
+        } else {
+            for l in &card.lines {
+                v.push(self.muted(l.clone()).into_any_element());
+            }
+            v.push(
+                div()
+                    .flex()
+                    .gap(u(10.))
+                    .child(self.btn(
+                        "source-keep",
+                        &card.keep_label,
+                        Bk::Primary,
+                        Act::SourceKeepGroup,
+                        cx,
+                    ))
+                    .child(self.btn(
+                        "source-push",
+                        &card.push_label,
+                        Bk::Secondary,
+                        Act::SourcePushAsk,
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
+        }
+        Some(self.panel(&card.title, v).into_any_element())
+    }
+
     fn computer_group_panel(&mut self, cx: &mut Context<Self>) -> Div {
         use crate::computer_group as cg;
         let (info, groups) = {
@@ -2774,6 +2837,9 @@ impl Shell {
             (g.computer.info.clone(), g.computer.groups.clone())
         };
         let mut v: Vec<AnyElement> = Vec::new();
+        if let Some(card) = self.source_card_panel(cx) {
+            v.push(card);
+        }
         let info = match info {
             None => {
                 v.push(
