@@ -9226,4 +9226,62 @@ mod tests {
             pc.svc.sync_once().is_ok()
         }
     }
+
+    mod prompt_quit {
+        use super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        fn puts_for(pc: &mut Pc, ctl: &ScanCtl, stop_after: Option<usize>) -> usize {
+            let puts = Arc::new(AtomicUsize::new(0));
+            let (p, c) = (puts.clone(), ctl.clone());
+            pc.svc.hooks_mut().after_put = Some(Box::new(move || {
+                let n = p.fetch_add(1, Ordering::SeqCst) + 1;
+                if stop_after == Some(n) {
+                    c.cancel.store(true, Ordering::Relaxed);
+                }
+            }));
+            let _ = pc.svc.sync_once();
+            puts.load(Ordering::SeqCst)
+        }
+
+        fn fill(pc: &Pc) {
+            for i in 0..4 {
+                pc.addon(&format!("Addon{i}"), &format!("addon{i}-v1"));
+            }
+        }
+
+        #[test]
+        fn quit_during_a_publish_leaves_no_state_record_and_the_next_start_resumes() {
+            let lab = Lab::new();
+            let mut whole = lab.pc("whole");
+            fill(&whole);
+            whole.create();
+            let full = puts_for(&mut whole, &ScanCtl::default(), None);
+            assert!(full >= 4, "{full}");
+
+            let lab2 = Lab::new();
+            let mut a = lab2.pc("a");
+            fill(&a);
+            let g = a.create();
+            let ctl = ScanCtl::default();
+            a.svc.set_read_ctl(ctl.clone());
+            let first = puts_for(&mut a, &ctl, Some(1));
+            assert_eq!(first, 1, "the publish stopped at the next object");
+            assert_eq!(
+                provider_state_files(&lab2, &g, &a),
+                0,
+                "no state record from a stopped publish"
+            );
+
+            ctl.cancel.store(false, Ordering::Relaxed);
+            let second = puts_for(&mut a, &ctl, None);
+            assert_eq!(
+                first + second,
+                full,
+                "what was uploaded before the quit is not uploaded again"
+            );
+            assert_eq!(provider_state_files(&lab2, &g, &a), 1);
+        }
+    }
 }

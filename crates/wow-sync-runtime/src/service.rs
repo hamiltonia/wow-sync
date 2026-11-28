@@ -3412,7 +3412,8 @@ impl SliceService {
                 state: &self.state,
                 group: group_id.clone(),
                 enrollment: enrollment_id.clone(),
-            });
+            })
+            .yielding_to(self.read_ctl.clone());
             let mut fx = Faulty::new(real, self.fault, &mut self.hooks);
 
             if let Err(e) = fx.lock() {

@@ -139,6 +139,11 @@ pub trait PublishEffects {
 
 pub trait ApplyEffects {
     fn activity(&mut self) -> Activity;
+    /// True once the owner asked to quit: a long apply stops at its next safe point (between
+    /// packages, or between folders while only staging) and the next pass carries on.
+    fn should_stop(&self) -> bool {
+        false
+    }
     fn lock(&mut self) -> Result<(), EffectError>;
     fn write_journal(&mut self, j: &ApplyJournal) -> Result<(), EffectError>;
     /// File name (`<op>.json`) and bytes; core decodes.
@@ -522,6 +527,9 @@ pub fn run_apply(plan: &ApplyPlan, fx: &mut impl ApplyEffects) -> ApplyOutcome {
     let mut ordered: Vec<&PackageApply> = plan.packages.iter().collect();
     ordered.sort_by(|a, b| a.package.cmp(&b.package));
     for p in ordered {
+        if !out.packages.is_empty() && fx.should_stop() {
+            break;
+        }
         let (result, stop) = apply_package(plan, p, fx);
         out.packages.push((p.package.clone(), result));
         if stop.is_some() {
@@ -570,7 +578,17 @@ fn apply_package(plan: &ApplyPlan, p: &PackageApply, fx: &mut impl ApplyEffects)
     if let Err(e) = fx.write_journal(&j) {
         return (failed(&name, e), None);
     }
-    for f in &folders {
+    for (idx, f) in folders.iter().enumerate() {
+        if idx > 0 && fx.should_stop() {
+            return abort_staging(
+                fx,
+                &mut j,
+                PackageResult::Skipped(Explanation::NotAvailableYet {
+                    missing: Vec::new(),
+                }),
+                None,
+            );
+        }
         if let Err(e) = fx.stage_folder(&p.op, f) {
             let result = match e.kind {
                 EffectErrorKind::NotFound | EffectErrorKind::CloudOnly => {
@@ -1584,7 +1602,17 @@ fn apply_package_v2(plan: &ApplyPlan, p: &PackageApply, fx: &mut impl ApplyEffec
     if let Err(e) = fx.write_journal_v2(&j) {
         return (failed(&name, e), None);
     }
-    for f in &folders {
+    for (idx, f) in folders.iter().enumerate() {
+        if idx > 0 && fx.should_stop() {
+            return abort_staging_v2(
+                fx,
+                &mut j,
+                PackageResult::Skipped(Explanation::NotAvailableYet {
+                    missing: Vec::new(),
+                }),
+                None,
+            );
+        }
         if let Err(e) = fx.stage_folder(&p.op, f) {
             return abort_staging_v2(fx, &mut j, stage_failure(&name, &f.name, e), None);
         }
