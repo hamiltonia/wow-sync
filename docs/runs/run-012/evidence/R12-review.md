@@ -257,3 +257,201 @@
 - **Single source:** the tab tails the same file "Open log file" opens, which honours
   `WOWSYNC_LOG`.
 - **Profile redaction:** still applies, in either slash style and any letter case.
+
+## Re-review of the review fixes (`git diff da70ec1..main`, main `7370872`)
+
+- Re-read the fix diff:
+  - `provider.rs`
+  - the `service.rs` hooks
+  - `effects.rs` / `exec.rs` / `explain.rs`
+  - runtime `computer_group.rs` and `settings_cycle.rs`
+  - app `backend.rs`, `app.rs` and `diag_log.rs`
+- Ran the fix's own `review_fixes` e2e tests plus six throwaway probes in the same module, with
+  `cargo test -p wow-sync-runtime --lib review_fixes -- --test-threads=1`. The single test
+  thread is needed because the provider's verified cache is process-global and the tests
+  clear it.
+- Result: 9 passed, 3 failed. All 3 failures are throwaway probes, described below.
+- The probes are reverted and not committed.
+- Not run: the app crate tests and any real-machine scenario.
+
+### Status of the original findings
+
+| Finding | Status | Basis |
+|---|---|---|
+| F-1 same-size corrupt object never repaired | **partially fixed** | See F-1 residual below. A missing or aged cache entry now leads to a full hash and a repair, but only during a publish pass that probes the object. |
+| F-2 master folder change broadcasts settings | **fixed** | Probe `zz_rr_f2_master_change_original_scenario` passed. |
+| F-3 any UI command stops an apply | **fixed** | See "Re-checked and sound". |
+| F-4 absolute paths in the Log tab | **partially fixed** | See RR-3. |
+| F-5 WoW-running gate on folder change | **fixed** | See "Re-checked and sound". |
+| F-6 … F-9 (notes) | unchanged | No fix was in scope. |
+
+Detail for F-2:
+- My original scenario passed: A is the master, changes folder to the OLD_BACKUP install, then
+  A and B sync.
+  - B kept `v = 2`.
+  - A's own file was untouched while the choice was pending.
+- The pending state survived `a.restart()`. It is stored in `settings-source-{group}.json`.
+- A non-master folder change (`zz_rr_f2_non_master_folder_change`) creates no pending state and
+  published nothing. A kept `v = 2`.
+
+### New or residual findings
+
+**F-1 residual (major): a publisher that has nothing new to publish never re-checks objects, so the original scenario is still not repaired**
+
+- **Location:**
+  - `crates/wow-sync-adapters/src/provider.rs:372` (trust rule).
+  - Probing only happens inside the publish step (`crates/wow-sync-runtime/src/service.rs`
+    ~3930-3950).
+- **Probe `zz_rr_f1_restart_no_cache_no_change_repairs`:**
+  1. A publishes Alpha.
+  2. The blob is damaged with its size and mtime kept.
+  3. A restarts with no cache file.
+  4. A runs two sync passes with no add-on change.
+  5. Result: the blob is still `"alpha-v2"`. B joins and does not get Alpha (`None`).
+- **Why the fix's tests pass:** both add a new add-on (Beta or Gamma) to force a publish.
+- **Remaining gap:**
+  - In a stable group, a corrupt shared object stays until the publisher next publishes
+    something. That can be never.
+  - Every peer, and every newly joined computer, fails "did not verify" on each pass meanwhile.
+  - Peers' did-not-verify results are not fed back to the publisher.
+- **Safety:** holds. Nothing bad is applied.
+- **Suggested fix (either):**
+  - Run the bounded rolling re-verification on idle passes as well.
+  - Re-probe objects of packages that peers report as not verifying.
+- **Suggested test:** the probe above, asserting the blob is repaired within N no-change passes.
+
+**RR-1 (minor): a future `verified_ms` in `provider-verified.txt` is trusted indefinitely**
+
+- **Location:** `provider.rs:372`. `now_ms().saturating_sub(s.verified_ms)` is 0 when the stamp
+  is in the future, so the 3-day window never opens.
+- **Cause:** `load_verified` (`provider.rs:~105`) accepts any parsable value. A corrupt file, or
+  a system clock that was ahead and was later corrected, produces such stamps.
+- **Probe `zz_rr_f1_future_stamp_never_ages`:**
+  1. The saved stamps are set to `99999999999999`.
+  2. The blob is damaged with its mtime kept.
+  3. A restarts, 30 days are simulated, and a publish pass runs.
+  4. Result: the blob is still `"alpha-v2"`.
+- **Not affected:**
+  - Missing, truncated, foreign-root or garbled lines are handled safely. They are skipped, and
+    those objects are hashed.
+  - The read is capped at 64 MiB and at 200,000 entries.
+- **Suggested fix:** treat a stamp later than now as "unknown", or clamp it to now.
+- **Suggested test:** the probe above.
+
+**RR-2 (minor): a damaged `settings-source-{group}.json` silently ends the F-2 hold (fails open)**
+
+- **Location:** `crates/wow-sync-runtime/src/settings_cycle.rs:967` (`load_source` maps read and
+  parse errors to `None`) and `:1105`.
+- **Probe `zz_rr_f2_corrupt_source_file`:**
+  1. After a master folder change, the file is overwritten with invalid JSON.
+  2. `settings_source_pending()` returns `None`.
+  3. The next A then B passes publish the moved folder's settings.
+  4. Result: B's file became `AlphaDB = { OLD_BACKUP = true }`.
+- **Likelihood:** low, because the file is written atomically. When it does happen, the result
+  is the very group-wide overwrite F-2 prevents.
+- **Suggested fix:** an unreadable or unparsable source file keeps the hold. Treat it as pending
+  and show the choice.
+- **Suggested test:** the probe above, asserting the hold stays.
+
+**RR-3 (minor): Log tab redaction gaps (F-4 residual)**
+
+- **Location:** `crates/wow-sync-app/src/diag_log.rs:74` (`hide_other_paths`) and app
+  `backend.rs:453` (`adopt`).
+- **Paths with spaces are only partly hidden.** The `<path>` scan stops at whitespace
+  (`diag_log.rs:87`):
+  - `C:\Program Files (x86)\World of Warcraft\_retail_` becomes
+    `<path> Files (x86)\World of Warcraft\_retail_`.
+  - The fix's own test uses `X:\Other Place\_retail_` and only asserts that `X:` is gone.
+- **A newly chosen folder is not labelled until restart.** `hide_root` runs only when the
+  service is opened (`backend.rs:1061-1062`), not in `adopt` after a WoW or Dropbox folder
+  change. The new location falls back to the whitespace-truncated `<path>` rule above.
+- **Some network shares are not detected.** A UNC path is caught only at the start of the
+  message or after whitespace, so `"\\nas\share"` in quotes or parentheses is not hidden.
+- **Account and character names may still appear (by inspection, not reproduced).**
+  - Root labelling keeps the relative tail of a path.
+  - An `FsError` (Display `"{kind} at {path}: …"`) on a saved-settings file would read
+    `<wow>\_retail_\WTF\Account\NAME\Realm\Char\SavedVariables\…`.
+  - It reaches the log through lines such as `sync cycle failed: {e}`.
+- **Suggested fixes:**
+  - Call `hide_root` in `adopt`.
+  - End `<path>` at a path-segment boundary instead of at whitespace, or hide to the end of the
+    path-like run.
+  - Replace the segments after `WTF\Account\` with placeholders.
+- **Suggested test:**
+  - `format_line` of `C:\Program Files (x86)\World of Warcraft\_retail_\WTF\Account\ACC\x.lua is locked`
+    contains neither `World of Warcraft` nor `ACC`.
+  - A folder chosen after start shows as `<wow>`.
+
+**RR-4 (note): the verified-cache save rewrites the whole file**
+
+- **Location:** `provider.rs:131` (`save_verified`), called after every publish step
+  (`service.rs:3950`).
+- **Cost:** when anything was hashed (a dirty cache), it rewrites the whole file. At the
+  200,000-entry bound that is tens of MB per pass.
+- **Durability:** the file is not fsynced. Loss is safe: those objects are hashed again.
+- **Eviction:** it uses `retain(verified_ms > cut)` (`provider.rs:67`). Many identical stamps
+  can drop far more than a tenth, but that is no worse than the old clear-all.
+
+**RR-5 (note): the trust window is by design and leaves repair delayed**
+
+- **Behaviour:** within the 3-day window, or while the 256 MiB per hour budget is spent, a
+  same-size corruption under a recent hash is not repaired.
+- **Evidence:** probe `zz_rr_f1_normal_restart_trust_window` (normal restart with the cache file
+  kept). The blob stayed `"alpha-v2"`.
+- **Status:** this matches OD-15. It is recorded so the delay is not mistaken for a defect.
+
+**RR-6 (note): explicit settings commands still run while the F-2 choice is pending**
+
+- **Location:** `service.rs:1457` (`RestoreSettings`), plus `ChooseSettings` and
+  `RestoreRemovedSettings`.
+- **Behaviour:** these still write group revisions while the choice is pending. Only the
+  `ShareSettings*` commands are refused.
+- **Assessment:** they are explicit owner choices of known checkpoints, not unasked publication
+  of the new folder. Acceptable, but the pending banner could say that sharing is held.
+
+### Re-checked and sound
+
+**F-1 cache file:**
+- It lives in the local state folder, never in the shared provider folder.
+- The header is bound to the provider root. A foreign or missing header, missing fields and
+  unparsable numbers all add nothing, so those objects are hashed.
+- An entry is trusted only if both the size and the mtime match. Any change triggers a full
+  hash, and a mismatch is re-uploaded.
+- Writes go to a temp file and are renamed into place. A failed write leaves the cache dirty for
+  retry.
+
+**F-2 hold and choice:**
+- The pending record is written before `enrollment.json`, so a failure in between only holds
+  settings back.
+- While pending, `settings_cycle` returns before capture, publish or apply. Peer pushes to this
+  computer wait too.
+- `ShareSettings*` commands are refused while pending.
+- `PushThisFolder` publishes only units for which this computer is still the authority. It is
+  cleared after that pass.
+- `KeepGroupSettings` resets the authority epoch, so the activation capture never publishes. It
+  requests the shared copy, keeping a recovery copy.
+- The fix's tests confirm recovery retention.
+
+**F-3 apply interruption:**
+- `should_stop` reads only `cancel`, which is `abort_reads`.
+- `abort_reads` is set only by quit and reset by "Keep running" (`app.rs:1050`).
+- Lookups (`Refresh`, `CheckWow`, `CheckProvider`) no longer arm `command_pending`.
+- Remaining commands that interrupt (Pause, group actions) only yield reads and uploads, which is
+  correct.
+- Packages left over after a quit are reported as `Skipped(Postponed)` with honest text. The
+  report kind is `Skipped`, as before.
+
+**F-5 WoW-running gate:**
+- `change_wow_folder` observes the target `install_root/variant` before any write.
+- The fix's test `a_folder_change_is_refused_while_the_game_runs_from_the_new_folder` passed.
+
+### Re-review counts
+
+New or residual findings only. The original F-6 to F-9 notes are unchanged.
+
+| Severity | Count |
+|---|---|
+| critical | 0 |
+| major | 1 (F-1 residual) |
+| minor | 3 (RR-1, RR-2, RR-3) |
+| note | 3 (RR-4, RR-5, RR-6) |
