@@ -8949,4 +8949,339 @@ mod tests {
                 .any(|i| matches!(i, HistoryItem::Legacy(e) if e.text == "an older line")));
         }
     }
+
+    mod computer_group_ops {
+        use super::*;
+
+        fn copy_tree(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for e in std::fs::read_dir(from).unwrap() {
+                let e = e.unwrap();
+                let dest = to.join(e.file_name());
+                if e.file_type().unwrap().is_dir() {
+                    copy_tree(&e.path(), &dest);
+                } else {
+                    std::fs::copy(e.path(), dest).unwrap();
+                }
+            }
+        }
+
+        fn change_for(pc: &Pc) -> WowFolderChange {
+            WowFolderChange {
+                install_root: pc.install.root.clone(),
+                variant_folder: "_forever_".into(),
+                identity_confirmed: false,
+                scope_confirmed: false,
+                digest: None,
+            }
+        }
+
+        #[test]
+        fn computer_info_names_the_group_and_its_computers() {
+            let lab = Lab::new();
+            let mut a = lab.pc("alpha-pc");
+            let mut b = lab.pc("beta-pc");
+            a.addon("Alpha", "alpha-v1");
+            let g = a.create();
+            synced(&mut a);
+            b.join(&g);
+            synced(&mut b);
+            let info = a.svc.computer_info().unwrap();
+            assert_eq!(info.group_id, g.to_string());
+            assert_eq!(info.group_name, "Slice");
+            assert_eq!(info.computer_name, "alpha-pc");
+            assert_eq!(info.variant_folder, "_forever_");
+            assert_eq!(info.provider_folder, lab.shared);
+            assert_eq!(info.members.len(), 2);
+            assert!(info.members[0].this_computer, "this computer comes first");
+            assert_eq!(info.members[1].name, "beta-pc");
+            assert!(info.members.iter().all(|m| m.last_seen_unix_ms.is_some()));
+        }
+
+        #[test]
+        fn wow_folder_change_keeps_the_variant_boundary() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            a.addon("Alpha", "alpha-v1");
+            a.create();
+            synced(&mut a);
+            let other = lab.pc("a-moved");
+            other.addon("Alpha", "alpha-v1");
+            let ok = change_for(&other);
+            assert!(matches!(
+                a.svc.check_wow_folder(&ok),
+                WowFolderCheck::Usable {
+                    needs_guided_confirmation: false,
+                    ..
+                }
+            ));
+
+            let retail = lab.pc_with("r", "_retail_", "wow");
+            let wrong = WowFolderChange {
+                install_root: retail.install.root.clone(),
+                variant_folder: "_retail_".into(),
+                ..change_for(&retail)
+            };
+            assert!(matches!(
+                a.svc.check_wow_folder(&wrong),
+                WowFolderCheck::DifferentVariant { .. }
+            ));
+            let before = a.svc.config().install_root.clone();
+            assert!(a.svc.change_wow_folder(&wrong).is_err());
+            assert_eq!(a.svc.config().install_root, before, "nothing changed");
+
+            let empty = lab.tmp.join("not-a-game");
+            std::fs::create_dir_all(&empty).unwrap();
+            let bad = WowFolderChange {
+                install_root: empty,
+                ..change_for(&other)
+            };
+            assert!(matches!(
+                a.svc.check_wow_folder(&bad),
+                WowFolderCheck::Refused { .. }
+            ));
+
+            a.act.set(Activity::Running { pids: vec![1] });
+            assert!(a.svc.change_wow_folder(&ok).is_err(), "WoW is running");
+            a.act.set(Activity::NotRunning);
+
+            let cfg = a.svc.change_wow_folder(&ok).unwrap();
+            assert_eq!(cfg.install_root, other.install.root);
+            assert!(a.svc.is_enrolled(), "the group stays");
+            a.cfg = cfg;
+            a.restart();
+            assert!(a.svc.sync_once().is_ok());
+            assert_eq!(
+                a.svc.computer_info().unwrap().wow_folder,
+                other.install.root
+            );
+        }
+
+        #[test]
+        fn provider_folder_change_finds_the_same_group_and_never_creates_one() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            a.addon("Alpha", "alpha-v1");
+            let g = a.create();
+            synced(&mut a);
+
+            let moved = lab.tmp.join("moved-dropbox");
+            copy_tree(&lab.shared, &moved);
+            assert_eq!(
+                a.svc.check_provider_folder(&moved),
+                ProviderFolderCheck::SameGroup { members: 1 }
+            );
+
+            let empty = lab.tmp.join("empty-dropbox");
+            std::fs::create_dir_all(&empty).unwrap();
+            assert_eq!(
+                a.svc.check_provider_folder(&empty),
+                ProviderFolderCheck::GroupMissing { others: vec![] }
+            );
+            assert!(a.svc.change_provider_folder(&empty).is_err());
+            assert!(
+                std::fs::read_dir(&empty).unwrap().next().is_none(),
+                "a refused change creates nothing"
+            );
+            assert_eq!(a.svc.config().shared_root, lab.shared);
+
+            let lab2 = Lab::new();
+            let mut stranger = lab2.pc("s");
+            stranger.create();
+            let ProviderFolderCheck::GroupMissing { others } =
+                a.svc.check_provider_folder(&lab2.shared)
+            else {
+                panic!("another group's folder is not this group")
+            };
+            assert_eq!(others.len(), 1);
+            assert!(a.svc.change_provider_folder(&lab2.shared).is_err());
+
+            let (computer, _) = pc_ids(&a);
+            let gone = lab.tmp.join("no-membership");
+            copy_tree(&lab.shared, &gone);
+            std::fs::remove_dir_all(gone.join(format!("WoWSync/groups/{g}/members/{computer}")))
+                .unwrap();
+            assert_eq!(
+                a.svc.check_provider_folder(&gone),
+                ProviderFolderCheck::NotAMember
+            );
+            assert!(a.svc.change_provider_folder(&gone).is_err());
+
+            let cfg = a.svc.change_provider_folder(&moved).unwrap();
+            assert_eq!(cfg.shared_root, moved);
+            a.cfg = cfg;
+            a.restart();
+            a.addon("Beta", "beta-v1");
+            let r = synced(&mut a);
+            assert!(
+                r.published.is_some(),
+                "publishes into the moved folder: {r:?}"
+            );
+        }
+
+        #[test]
+        fn list_groups_only_reads() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            let g = a.create();
+            let mut b = lab.pc("b");
+            let g2 = {
+                let req = b.confirm_request(JoinChoice::New {
+                    name: "Second".into(),
+                });
+                b.svc.enroll(&req).unwrap()
+            };
+            let list = a.svc.list_groups(&lab.shared);
+            assert_eq!(list.len(), 2);
+            assert!(list.iter().find(|l| l.id == g).unwrap().current);
+            let second = list.iter().find(|l| l.id == g2).unwrap();
+            assert!(!second.current);
+            assert_eq!((second.name.as_str(), second.members), ("Second", 1));
+
+            let bare = lab.tmp.join("bare");
+            std::fs::create_dir_all(&bare).unwrap();
+            assert!(a.svc.list_groups(&bare).is_empty());
+            assert!(std::fs::read_dir(&bare).unwrap().next().is_none());
+        }
+
+        #[test]
+        fn switching_group_leaves_the_old_one_and_joins_the_new_one() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            a.addon("Alpha", "alpha-v1");
+            let g1 = a.create();
+            synced(&mut a);
+            let mut b = lab.pc("b");
+            let g2 = {
+                let req = b.confirm_request(JoinChoice::New {
+                    name: "Second".into(),
+                });
+                b.svc.enroll(&req).unwrap()
+            };
+            let (ac, _) = pc_ids(&a);
+
+            let retail = lab.pc_with("r", "_retail_", "wow");
+            let mut r = retail;
+            let g3 = {
+                let req = r.confirm_request(JoinChoice::New {
+                    name: "Retail".into(),
+                });
+                r.svc.enroll(&req).unwrap()
+            };
+            let req = |t: &GroupId, a: &Pc| SwitchRequest {
+                target: t.clone(),
+                identity_confirmed: true,
+                scope_confirmed: true,
+                digest: a.svc.inspect().digest,
+            };
+            let missing_consent = SwitchRequest {
+                identity_confirmed: false,
+                scope_confirmed: false,
+                ..req(&g2, &a)
+            };
+            assert!(a.svc.switch_group(&missing_consent).is_err());
+            assert!(
+                authority_files(&lab, &g1, &ac).is_empty(),
+                "no consent, nothing left"
+            );
+            let to_retail = req(&g3, &a);
+            assert!(a.svc.switch_group(&to_retail).is_err());
+            assert!(
+                authority_files(&lab, &g1, &ac).is_empty(),
+                "nothing was left"
+            );
+            assert_eq!(a.svc.computer_info().unwrap().group_id, g1.to_string());
+
+            a.act.set(Activity::Running { pids: vec![1] });
+            assert!(a.svc.switch_group(&req(&g2, &a)).is_err());
+            a.act.set(Activity::NotRunning);
+            assert!(authority_files(&lab, &g1, &ac).is_empty());
+
+            let joined = a.svc.switch_group(&req(&g2, &a)).unwrap();
+            assert_eq!(joined, g2);
+            assert_eq!(a.svc.computer_info().unwrap().group_id, g2.to_string());
+            assert_eq!(
+                authority_files(&lab, &g1, &ac).len(),
+                1,
+                "a normal retirement"
+            );
+            assert_eq!(
+                a.read("Alpha/main.lua").as_deref(),
+                Some("alpha-v1"),
+                "no add-on is removed by switching"
+            );
+            let kept = std::fs::read_dir(&a.cfg.state_dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().starts_with("left-"))
+                .count();
+            assert!(
+                kept > 0,
+                "what the old group taught is set aside, not deleted"
+            );
+            assert!(synced_ok(&mut a));
+        }
+
+        fn synced_ok(pc: &mut Pc) -> bool {
+            pc.svc.sync_once().is_ok()
+        }
+    }
+
+    mod prompt_quit {
+        use super::*;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        fn puts_for(pc: &mut Pc, ctl: &ScanCtl, stop_after: Option<usize>) -> usize {
+            let puts = Arc::new(AtomicUsize::new(0));
+            let (p, c) = (puts.clone(), ctl.clone());
+            pc.svc.hooks_mut().after_put = Some(Box::new(move || {
+                let n = p.fetch_add(1, Ordering::SeqCst) + 1;
+                if stop_after == Some(n) {
+                    c.cancel.store(true, Ordering::Relaxed);
+                }
+            }));
+            let _ = pc.svc.sync_once();
+            puts.load(Ordering::SeqCst)
+        }
+
+        fn fill(pc: &Pc) {
+            for i in 0..4 {
+                pc.addon(&format!("Addon{i}"), &format!("addon{i}-v1"));
+            }
+        }
+
+        #[test]
+        fn quit_during_a_publish_leaves_no_state_record_and_the_next_start_resumes() {
+            let lab = Lab::new();
+            let mut whole = lab.pc("whole");
+            fill(&whole);
+            whole.create();
+            let full = puts_for(&mut whole, &ScanCtl::default(), None);
+            assert!(full >= 4, "{full}");
+
+            let lab2 = Lab::new();
+            let mut a = lab2.pc("a");
+            fill(&a);
+            let g = a.create();
+            let ctl = ScanCtl::default();
+            a.svc.set_read_ctl(ctl.clone());
+            let first = puts_for(&mut a, &ctl, Some(1));
+            assert_eq!(first, 1, "the publish stopped at the next object");
+            assert_eq!(
+                provider_state_files(&lab2, &g, &a),
+                0,
+                "no state record from a stopped publish"
+            );
+
+            ctl.cancel.store(false, Ordering::Relaxed);
+            let second = puts_for(&mut a, &ctl, None);
+            assert_eq!(
+                first + second,
+                full,
+                "what was uploaded before the quit is not uploaded again"
+            );
+            assert_eq!(provider_state_files(&lab2, &g, &a), 1);
+        }
+    }
 }

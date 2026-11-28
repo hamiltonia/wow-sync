@@ -591,6 +591,10 @@ impl ApplyEffects for RealEffects<'_> {
         self.activity.observe(self.variant_dir)
     }
 
+    fn should_stop(&self) -> bool {
+        self.check_yield().is_err()
+    }
+
     fn lock(&mut self) -> Result<(), EffectError> {
         self.hold_lock()
     }
@@ -898,6 +902,9 @@ impl<E: ApplyEffects> ApplyEffects for Faulty<'_, E> {
             return Activity::Unknown("simulated crash".into());
         }
         self.inner.activity()
+    }
+    fn should_stop(&self) -> bool {
+        self.inner.should_stop()
     }
     fn lock(&mut self) -> Result<(), EffectError> {
         self.read_gate()?;
@@ -1347,6 +1354,88 @@ mod tests {
             "a changed copy no longer verifies and is not listed"
         );
         assert!(read() > after_first, "a changed copy is read again");
+    }
+
+    #[test]
+    fn an_apply_stops_before_the_next_package_when_quit_is_requested_and_resumes_after() {
+        let lab = Lab::new();
+        let plan = lab.plan(OpKind::Apply);
+        let ctl = wow_sync_adapters::fs_scan::ScanCtl::default();
+        ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (mut act, _h) = ScriptedActivity::new(Activity::NotRunning);
+        let stopped = run_apply(&plan, &mut lab.fx(&mut act).yielding_to(ctl.clone()));
+        assert!(
+            stopped.packages.len() <= 1,
+            "at most the package in progress finishes: {:?}",
+            stopped.packages
+        );
+        ctl.cancel
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        let done = run_apply(&plan, &mut lab.fx(&mut act).yielding_to(ctl));
+        assert!(!done.packages.is_empty(), "the next pass carries on");
+    }
+
+    struct TrustingStub {
+        checks: usize,
+    }
+
+    impl PublishEffects for TrustingStub {
+        fn stat_object(&mut self, _: &str) -> Result<ObjectStat, EffectError> {
+            panic!("the wrapper must pass the check on, not fall back to stat + hash")
+        }
+        fn hash_object(&mut self, _: &str) -> Result<Sha256, EffectError> {
+            panic!("the wrapper must pass the check on, not fall back to stat + hash")
+        }
+        fn check_published(
+            &mut self,
+            _: &wow_sync_core::plan::ObjectRef,
+        ) -> Result<ObjectCheck, EffectError> {
+            self.checks += 1;
+            Ok(ObjectCheck::VerifiedOk)
+        }
+        fn put_object(
+            &mut self,
+            _: &wow_sync_core::plan::ObjectRef,
+        ) -> Result<(u64, i128), EffectError> {
+            unreachable!()
+        }
+        fn observe_source(&mut self, _: &str) -> Result<Option<SlotObs>, EffectError> {
+            unreachable!()
+        }
+        fn write_record(&mut self, _: &str, _: &[u8]) -> Result<(), EffectError> {
+            unreachable!()
+        }
+        fn remove_own_record(&mut self, _: &str) -> Result<(), EffectError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn the_fault_wrapper_forwards_the_publish_check_and_the_stop_request() {
+        let mut hooks = Hooks::default();
+        let mut wrapped = Faulty::new(TrustingStub { checks: 0 }, FaultPlan::default(), &mut hooks);
+        let obj = wow_sync_core::plan::ObjectRef {
+            rel: "objects/x".into(),
+            kind: wow_sync_core::plan::ObjectKind::Blob,
+            expect: sha256(b"x"),
+            size: 1,
+            source: wow_sync_core::plan::ObjectSource::Bytes(b"x".to_vec()),
+        };
+        assert_eq!(
+            wrapped.check_published(&obj).unwrap(),
+            ObjectCheck::VerifiedOk
+        );
+        assert_eq!(wrapped.inner_mut().checks, 1);
+
+        let lab = Lab::new();
+        let ctl = wow_sync_adapters::fs_scan::ScanCtl::default();
+        let (mut act, _h) = ScriptedActivity::new(Activity::NotRunning);
+        let mut hooks = Hooks::default();
+        let real = lab.fx(&mut act).yielding_to(ctl.clone());
+        let wrapped = Faulty::new(real, FaultPlan::default(), &mut hooks);
+        assert!(!wrapped.should_stop());
+        ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(wrapped.should_stop(), "the wrapper must not swallow quit");
     }
 
     #[test]

@@ -682,6 +682,88 @@ mod tests {
         }
     }
 
+    fn captured(hub: &ProgressHub) -> Arc<Mutex<Vec<String>>> {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = lines.clone();
+        hub.set_log_sink(Arc::new(move |l: &str| {
+            sink.lock().unwrap().push(l.to_string())
+        }));
+        lines
+    }
+
+    #[test]
+    fn a_pending_quit_logs_what_it_waits_for_and_how_long_it_waited() {
+        let hub = ProgressHub::with_min_interval(Duration::ZERO);
+        let lines = captured(&hub);
+        let mut e = ev(Phase::Publishing);
+        e.current = Some("BagBrother".into());
+        e.items_done = 20;
+        e.items_total = 45;
+        hub.emit(e);
+        assert!(
+            hub.quit_wait().is_none(),
+            "nothing waits before a quit is requested"
+        );
+        hub.request_quit();
+        let w = hub.quit_wait().unwrap();
+        assert_eq!(
+            w.text(),
+            "Finishing publishing changes: BagBrother, 20 of 45"
+        );
+        hub.emit(ev(Phase::Idle));
+        assert!(hub.quit_wait().is_none(), "idle waits for nothing");
+        assert!(hub.quit_ready().is_some());
+        let got = lines.lock().unwrap().clone();
+        assert!(got.contains(&"quit requested".to_string()), "{got:?}");
+        assert!(
+            got.contains(&"waiting for publishing changes: BagBrother, 20 of 45".to_string()),
+            "{got:?}"
+        );
+        assert!(
+            got.iter().any(|l| l.starts_with("ready to quit after ")),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn long_steps_log_a_start_a_finish_and_progress_lines_between() {
+        let hub = ProgressHub::with_min_interval(Duration::ZERO);
+        hub.set_periodic(Duration::ZERO);
+        let lines = captured(&hub);
+        let mut e = ev(Phase::Publishing);
+        e.items_total = 3;
+        hub.emit(e.clone());
+        e.items_done = 1;
+        e.current = Some("Alpha".into());
+        hub.emit(e);
+        hub.emit(ev(Phase::Idle));
+        assert_eq!(
+            lines.lock().unwrap().clone(),
+            [
+                "started publishing changes",
+                "publishing changes: Alpha, 1 of 3",
+                "finished publishing changes"
+            ]
+        );
+    }
+
+    #[test]
+    fn progress_lines_are_not_a_flood() {
+        let hub = ProgressHub::with_min_interval(Duration::ZERO);
+        let lines = captured(&hub);
+        for i in 0..50 {
+            let mut e = ev(Phase::Publishing);
+            e.items_done = i;
+            e.items_total = 50;
+            hub.emit(e);
+        }
+        assert_eq!(
+            lines.lock().unwrap().len(),
+            1,
+            "only the start line within 10 s"
+        );
+    }
+
     #[test]
     fn a_record_written_before_identities_existed_still_reads() {
         let mut v = serde_json::to_value(rec("Alpha", 5)).unwrap();

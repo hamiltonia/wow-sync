@@ -2033,6 +2033,35 @@ tests = [
     "tracking::tests::publishing_progress_names_the_addon_and_counts_bytes",
     "changes::tests::many_names_read_as_a_count_and_a_few_names",
 ]
+
+[[case]]
+id = "R12-runtime:prompt-quit"
+tier = "offline"
+tests = [
+    "history::tests::a_pending_quit_logs_what_it_waits_for_and_how_long_it_waited",
+    "effects::tests::an_apply_stops_before_the_next_package_when_quit_is_requested_and_resumes_after",
+    "e2e::tests::prompt_quit::quit_during_a_publish_leaves_no_state_record_and_the_next_start_resumes",
+]
+
+[[case]]
+id = "R12-runtime:periodic-log-lines-and-wrapper"
+tier = "offline"
+tests = [
+    "history::tests::long_steps_log_a_start_a_finish_and_progress_lines_between",
+    "history::tests::progress_lines_are_not_a_flood",
+    "effects::tests::the_fault_wrapper_forwards_the_publish_check_and_the_stop_request",
+]
+
+[[case]]
+id = "R12-runtime:computer-and-group-operations"
+tier = "offline"
+tests = [
+    "e2e::tests::computer_group_ops::computer_info_names_the_group_and_its_computers",
+    "e2e::tests::computer_group_ops::wow_folder_change_keeps_the_variant_boundary",
+    "e2e::tests::computer_group_ops::provider_folder_change_finds_the_same_group_and_never_creates_one",
+    "e2e::tests::computer_group_ops::list_groups_only_reads",
+    "e2e::tests::computer_group_ops::switching_group_leaves_the_old_one_and_joins_the_new_one",
+]
 # <<< section: R12-runtime
 
 # >>> section: R12-app
