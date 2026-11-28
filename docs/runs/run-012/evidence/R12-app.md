@@ -53,6 +53,19 @@ Explained, not a bug: the runtime's `PublishProgress` counts files for the whole
 sent now. The text now says "in this pass" when a name is shown ("Publishing BigFive: 27 of 1,867 files in this
 pass"). Test: `progress_ui` publishing-with-name test.
 
+## Round 6 (RR-3, rest of F-4)
+
+- Chosen roots are matched by prefix, ignoring case and slash style (mixed styles too), spaces included, and only
+  at a path boundary. Other absolute paths (drive or UNC, also after a quote or bracket) are hidden to their end:
+  a quoted path to its closing quote, otherwise to an unmatched `)`, a quote, or `: `, `; `, `, `; unbounded runs
+  to end of line.
+- `adopt` (after a successful WoW or Dropbox folder change) registers the new roots at once.
+- Folders under `WTF\Account\` are shown as `<account>\<realm>\<character>` by position, in any slash style
+  (the app has no scanned names, so this is structural). A name that appears outside a path is not covered.
+- Mutations (each failed the named tests, then reverted): whitespace-ended path, add_root ignoring new roots,
+  no WTF pass, slash-sensitive match, no boundary check. The `adopt` call itself is not unit-tested (closure
+  over the live service); `add_root` is.
+
 ## Mutation checks (new tests fail without the fixes)
 
 - `quit_sheet_for` old behaviour / tray "Sync now" label: 5 model tests failed (round 2).
