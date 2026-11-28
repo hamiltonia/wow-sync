@@ -98,8 +98,8 @@ use wow_sync_core::variant::{BlockReason, LayoutReason};
 #[path = "computer_group.rs"]
 mod computer_group;
 pub use computer_group::{
-    ComputerInfo, GroupListing, MemberInfo, ProviderFolderCheck, SwitchRequest, WowFolderChange,
-    WowFolderCheck,
+    ComputerInfo, GroupListing, MemberInfo, ProviderFolderCheck, SettingsSourceChoice,
+    SettingsSourcePending, SwitchRequest, WowFolderChange, WowFolderCheck,
 };
 
 /// A refusal in words the owner can act on: what is wrong, then what to do.
@@ -1049,6 +1049,18 @@ impl SliceService {
             crate::settings_cycle::save_local(&self.state, &gid, &l)
                 .map_err(|e| CommandError::Service(e.to_string()))?;
             return Ok(CommandOutcome::Recorded);
+        }
+        if matches!(
+            cmd,
+            Command::ShareSettingsWhenReady
+                | Command::ShareSettingsNow { .. }
+                | Command::ShareSettings { .. }
+        ) && crate::settings_cycle::load_source(&self.state, &gid)
+            .is_some_and(|s| s.push_once.is_none())
+        {
+            return Err(CommandError::Service(
+                "choose where this computer's settings come from first".into(),
+            ));
         }
         if matches!(cmd, Command::ShareSettingsWhenReady) {
             let mut l = crate::settings_cycle::load_local(&self.state, &gid);

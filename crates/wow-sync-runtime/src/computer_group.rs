@@ -102,7 +102,95 @@ pub struct SwitchRequest {
     pub digest: Option<Sha256>,
 }
 
+/// Where this computer's settings come from after its game folder changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSourceChoice {
+    /// Apply the group's settings here; this folder's own are kept as recovery copies. The
+    /// default and the recommended choice.
+    KeepGroupSettings,
+    /// Push this folder's saved settings to the group, once, as an explicit choice.
+    PushThisFolder,
+}
+
+/// A choice the owner must make before this computer shares settings again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsSourcePending {
+    pub since_unix_ms: u64,
+    /// The game folder that was switched to.
+    pub folder: PathBuf,
+}
+
 impl SliceService {
+    /// Set when the settings master changed its game folder: until `resolve_settings_source`,
+    /// this computer neither captures, publishes nor applies saved settings.
+    pub fn settings_source_pending(&self) -> Option<SettingsSourcePending> {
+        let le = self.read_enrollment().ok().flatten()?;
+        let s = crate::settings_cycle::load_source(&self.state, &le.group_id)?;
+        s.push_once.is_none().then(|| SettingsSourcePending {
+            since_unix_ms: s.since_unix_ms,
+            folder: PathBuf::from(s.folder),
+        })
+    }
+
+    /// Records the owner's choice. `KeepGroupSettings` makes the next pass apply the group's
+    /// settings here (recovery copies kept) in a fresh epoch; `PushThisFolder` lets the next pass
+    /// publish this folder's settings once. Nothing happens until that pass.
+    pub fn resolve_settings_source(
+        &mut self,
+        choice: SettingsSourceChoice,
+    ) -> Result<String, ServiceError> {
+        let le = self.read_enrollment()?.ok_or(ServiceError::NotEnrolled)?;
+        let gid = le.group_id.clone();
+        let Some(mut s) = crate::settings_cycle::load_source(&self.state, &gid) else {
+            return Err(ServiceError::Refused(
+                "there is no settings choice waiting".into(),
+            ));
+        };
+        if s.push_once.is_some() {
+            return Err(ServiceError::Refused(
+                "the settings choice was already made".into(),
+            ));
+        }
+        match choice {
+            SettingsSourceChoice::PushThisFolder => {
+                s.push_once = Some(true);
+                crate::settings_cycle::save_source(&self.state, &gid, &s).map_err(local)?;
+                Ok("This folder's settings will be shared with the group on the next sync.".into())
+            }
+            SettingsSourceChoice::KeepGroupSettings => {
+                let mut l = crate::settings_cycle::load_local(&self.state, &gid);
+                let mut req = crate::settings_cycle::load_use_shared(&self.state, &gid);
+                for u in &mut l.units {
+                    u.authority_since = None;
+                    if !req.contains(&u.unit) {
+                        req.push(u.unit.clone());
+                    }
+                }
+                crate::settings_cycle::save_use_shared(&self.state, &gid, &req).map_err(local)?;
+                crate::settings_cycle::save_local(&self.state, &gid, &l).map_err(local)?;
+                crate::settings_cycle::clear_source(&self.state, &gid).map_err(local)?;
+                Ok("The group's settings will be applied here on the next sync; this folder's are kept as recovery copies.".into())
+            }
+        }
+    }
+
+    /// True when this computer decides settings for some add-on of the group.
+    fn holds_settings_authority(&self, le: &LocalEnrollment, me: &LocalComputer) -> bool {
+        use wow_sync_core::settings::policy_heads;
+        let derived = derive(&self.plane.ledger, &le.group_id, &self.plane.members);
+        let is_me = |c: &Option<ComputerId>, e: &Option<EnrollmentId>| {
+            c.as_ref() == Some(&me.computer_id) && e.as_ref() == Some(&le.enrollment_id)
+        };
+        policy_heads(&self.plane.ledger, &derived).iter().any(|p| {
+            p.master.as_ref().is_some_and(|m| {
+                m.computer_id == me.computer_id && m.enrollment_id == le.enrollment_id
+            }) || p
+                .rules
+                .iter()
+                .any(|r| is_me(&r.computer_id, &r.enrollment_id))
+        })
+    }
+
     /// What this computer is set up with. Reads only; the provider may be unreachable, in which
     /// case the member list is empty.
     pub fn computer_info(&self) -> Result<ComputerInfo, ServiceError> {
@@ -229,7 +317,28 @@ impl SliceService {
             Self::check_consent(ConsentAction::Reconfirm, &verdict, &assessment, &guided)?;
             le.validation = confirmed.validation().clone();
         }
+        let target = req.install_root.join(&req.variant_folder);
+        if !matches!(self.activity.observe(&target), Activity::NotRunning) {
+            return Err(ServiceError::Refused(WOW_RUNNING.into()));
+        }
         le.install_root = req.install_root.to_string_lossy().into_owned();
+        let master_here = match self.read_computer() {
+            Ok(Some(me)) => {
+                crate::settings_cycle::load_local(&self.state, &le.group_id).consent
+                    && self.holds_settings_authority(&le, &me)
+            }
+            _ => false,
+        };
+        // The block comes first: a failure after it only holds settings back.
+        if master_here {
+            let pending = crate::settings_cycle::SourceState {
+                since_unix_ms: now_unix_ms() as u64,
+                folder: req.install_root.to_string_lossy().into_owned(),
+                push_once: None,
+            };
+            crate::settings_cycle::save_source(&self.state, &le.group_id, &pending)
+                .map_err(local)?;
+        }
         self.state
             .write_atomic("enrollment.json", &encode(&le))
             .map_err(local)?;
