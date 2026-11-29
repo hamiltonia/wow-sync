@@ -701,6 +701,16 @@ pub fn pending_choice_headline(w: &World) -> Option<String> {
     }
 }
 
+/// Set while saved settings changed here are not shared yet: the headline must not claim "up to date".
+pub fn unshared_changes_headline(w: &World) -> Option<String> {
+    w.features
+        .settings
+        .units
+        .iter()
+        .any(|u| matches!(u.status, UnitStatus::LocalDifferent(_)))
+        .then(|| "Settings changed here \u{2014} not shared yet".to_string())
+}
+
 /// The guided offer to share add-on settings, shown only while nothing about settings is on here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Offer {
@@ -1031,6 +1041,23 @@ mod tests {
         .starts_with("The settings master Den PC was retired"));
         let u = unit(UnitStatus::Off).unit;
         assert_eq!(identity_words(&u), "account ERIC");
+    }
+
+    #[test]
+    fn unshared_local_changes_never_read_as_up_to_date() {
+        let mut w = world();
+        w.view.headline = wow_sync_core::status::Headline::Ok;
+        assert_eq!(
+            crate::model::headline(&w).text,
+            "This computer is up to date"
+        );
+        w.features
+            .settings
+            .units
+            .push(unit(UnitStatus::LocalDifferent(LocalReason::LocalChange)));
+        let h = crate::model::headline(&w);
+        assert_eq!(h.text, "Settings changed here \u{2014} not shared yet");
+        assert_eq!(h.tone, crate::theme::Tone::Help);
     }
 
     #[test]
