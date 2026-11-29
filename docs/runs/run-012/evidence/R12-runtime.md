@@ -158,3 +158,15 @@ Memory in the re-run: sampled private memory, peak 71.9 MiB.
 
   Run-to-run spread on the apply (400-491 s) is larger than any difference: **noise (Defender/disk), no regression**. The checker's single 91.7 vs 106.7 s and 380.7 vs 439.0 s fall inside this spread. Apply code is unchanged by F-1 (the peer report only reads the existing apply report). Raw: `D:\WoWSyncLab\R12-runtime\bench.out` (before the sweep fix: `bench-prefix.out`).
 - Interface changes: none to types. New `plan::publish_totals`, `ProgressHub::set_min_interval` (tests).
+## G4 - Keep leaves a clean master in the same operation
+
+Cause: after Keep the epoch was evaluated unclean at re-activation (live = the moved folder's old settings) and only a later idle InSync evaluation (G2) marked it clean. If play started before that pass, the session end was never shared.
+
+Fix: the settings cycle records an adoption for each Keep-driven Yield on an authority unit. After the group copy is applied and verified in the same pass, `finish_adoptions` (settings_cycle.rs) sets the capture/last_applied/basis to the adopted checkpoint, keeps authority, marks the epoch clean, and persists both records before the pass returns. No interface change.
+
+Orderings:
+- Keep chosen while WoW runs: settings passes do not run, nothing from the moved folder is published, the request stays queued. When the game closes the group copy is applied (edits kept as a recovery copy), the adoption finishes clean, later sessions share.
+- Keep, then WoW starts immediately: the apply pass already persisted clean, so the session end is a normal changed session from the adopted baseline.
+- Crash between apply and persist: nothing is recorded as clean; the next idle pass sees live = group copy and the G2 `InSync` path marks it clean. An edit made before that stays held (fail safe).
+
+Tests (e2e review_fixes): `a_session_that_starts_right_after_keep_is_shared_with_no_idle_pass_in_between` and `keep_chosen_while_the_game_runs_applies_later_and_then_shares_normally`. Both fail with the service.rs hook removed (verified), pass now. Both verify tiers pass.

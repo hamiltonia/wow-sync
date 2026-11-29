@@ -9530,6 +9530,63 @@ mod tests {
         }
 
         #[test]
+        fn a_session_that_starts_right_after_keep_is_shared_with_no_idle_pass_in_between() {
+            let (_lab, mut a, mut b) = master_moved();
+            a.svc
+                .resolve_settings_source(SettingsSourceChoice::KeepGroupSettings)
+                .unwrap();
+            synced(&mut a);
+            assert_eq!(
+                read_wtf(&a, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n"),
+                "the group's copy is applied"
+            );
+            write_wtf(&a, "Alpha", "AlphaDB = { v = 3 }\n");
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 3 }\n")
+            );
+        }
+
+        #[test]
+        fn keep_chosen_while_the_game_runs_applies_later_and_then_shares_normally() {
+            let (_lab, mut a, mut b) = master_moved();
+            a.act.set(Activity::Running { pids: vec![7] });
+            a.svc
+                .resolve_settings_source(SettingsSourceChoice::KeepGroupSettings)
+                .unwrap();
+            synced(&mut a);
+            write_wtf(&a, "Alpha", "AlphaDB = { v = 3 }\n");
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n"),
+                "nothing is shared from the moved folder while the choice is outstanding"
+            );
+            a.act.set(Activity::NotRunning);
+            synced(&mut a);
+            assert_eq!(
+                read_wtf(&a, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 2 }\n"),
+                "the group's copy is applied once the game is closed"
+            );
+            assert!(
+                settings_recovery_holds(&a, "v = 3"),
+                "the edit made in between is kept for recovery"
+            );
+            write_wtf(&a, "Alpha", "AlphaDB = { v = 4 }\n");
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 4 }\n")
+            );
+        }
+
+        #[test]
         fn after_keeping_the_groups_settings_the_masters_next_session_is_shared() {
             let (_lab, mut a, mut b) = master_moved();
             a.svc

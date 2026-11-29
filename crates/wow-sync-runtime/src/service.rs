@@ -3494,6 +3494,7 @@ impl SliceService {
                     &mut report,
                 );
                 let mut settings_info = BTreeMap::new();
+                let mut adoptions = Vec::new();
                 let settings_ops = if w.standing == OwnStanding::Active && !game_blocks {
                     let hub = self.progress.clone();
                     let tick = |done: u64,
@@ -3559,6 +3560,7 @@ impl SliceService {
                         }
                     }
                     settings_info = out.apply_info;
+                    adoptions = out.adoptions;
                     out.applies
                 } else {
                     if w.standing == OwnStanding::Active {
@@ -3795,6 +3797,22 @@ impl SliceService {
                             });
                         }
                         remember_applied(&mut self.applied_here, &plan, &outcome);
+                        if !adoptions.is_empty() && !fx.crashed() {
+                            let applied: BTreeSet<_> = outcome
+                                .packages
+                                .iter()
+                                .filter_map(|(_, r)| match r {
+                                    PackageResult::Applied { recovery } => Some(recovery.clone()),
+                                    _ => None,
+                                })
+                                .collect();
+                            crate::settings_cycle::finish_adoptions(
+                                &self.state,
+                                &group_id,
+                                &adoptions,
+                                &applied,
+                            );
+                        }
                         if let Some((pkg, removal, note)) = restore_pending.take() {
                             crate::restore_flow::settle(
                                 &self.state,

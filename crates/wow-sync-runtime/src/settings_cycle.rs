@@ -1070,6 +1070,15 @@ pub(crate) struct StepArgs<'a> {
     pub settle: &'a dyn Fn(),
 }
 
+/// The master's apply of the group's settings after KeepGroupSettings.
+#[derive(Debug, Clone)]
+pub(crate) struct Adoption {
+    pub op: OpId,
+    pub unit: SettingsUnit,
+    pub to: CheckpointRef,
+    pub basis: Vec<Sha256>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct StepOutcome {
     pub applies: Vec<PackageApply>,
@@ -1078,6 +1087,9 @@ pub(crate) struct StepOutcome {
     pub published: Vec<(Sha256, SettingsChangeInfo)>,
     /// What each planned apply replaces and brings, by operation.
     pub apply_info: std::collections::BTreeMap<OpId, SettingsChangeInfo>,
+    /// Applies of the group's copy the owner chose to keep (master only): once one is applied and
+    /// verified, the unit is a normal, clean master (inish_adoptions).
+    pub adoptions: Vec<Adoption>,
     pub facts: SettingsFacts,
     /// Units this cycle looked at, for the progress line.
     pub considered: usize,
@@ -1401,6 +1413,7 @@ pub(crate) fn settings_cycle(plane: &mut Plane, a: &StepArgs, next_seq: &mut u64
             }
             _ => case,
         };
+        let kept_group_copy = is_authority && use_shared.contains(&unit);
         if !paused && use_shared.contains(&unit) {
             use_shared.retain(|u| u != &unit);
             requests_changed = true;
@@ -1620,6 +1633,14 @@ pub(crate) fn settings_cycle(plane: &mut Plane, a: &StepArgs, next_seq: &mut u64
                 // The selected bytes are what this computer applies; a file equal to them is not an edit.
                 if local.units[li].pending_selection.is_some() {
                     local.units[li].last_applied = Some(to);
+                }
+                if kept_group_copy && !first_adoption {
+                    out.adoptions.push(Adoption {
+                        op: op.clone(),
+                        unit: unit.clone(),
+                        to,
+                        basis: graph.heads.clone(),
+                    });
                 }
                 out.applies.push(plan_settings_apply(
                     op,
@@ -2078,6 +2099,53 @@ pub fn settings_units(
             }
         })
         .collect()
+}
+
+/// Called once the settings applies of a pass have run. An applied-and-verified group copy the
+/// owner chose to keep makes the unit a normal, clean master from that baseline, persisted before
+/// the pass returns, so a game session that starts right away is shared like any other (G4).
+/// If the apply did not finish nothing changes: a later pass reaches the same state through the
+/// shared-copy-equals-live rule, and an edit made before that stays held.
+pub(crate) fn finish_adoptions(
+    state: &LocalState,
+    group: &GroupId,
+    adoptions: &[Adoption],
+    applied: &BTreeSet<OpId>,
+) {
+    let done: Vec<&Adoption> = adoptions
+        .iter()
+        .filter(|a| applied.contains(&a.op))
+        .collect();
+    if done.is_empty() {
+        return;
+    }
+    let mut local = load_local(state, group);
+    let epochs = EpochStore::new(state, group.clone());
+    let mut eps = epochs.load();
+    for a in done {
+        let Some(u) = local.units.iter_mut().find(|u| u.unit == a.unit) else {
+            continue;
+        };
+        if u.captures.first() != Some(&a.to) {
+            u.captures.insert(0, a.to);
+            u.captures.truncate(KEEP_CAPTURES);
+        }
+        u.last_applied = Some(a.to);
+        u.basis = a.basis.clone();
+        let since = u.authority_since.unwrap_or(0);
+        u.authority_since = Some(since);
+        match eps.iter_mut().find(|e| e.unit == a.unit) {
+            Some(e) => e.epoch_clean = true,
+            None => eps.push(UnitEpoch {
+                unit: a.unit.clone(),
+                epoch_clean: true,
+                capture_seq: since + 1,
+                capture_kind: None,
+            }),
+        }
+    }
+    let _ = save_local(state, group, &local);
+    let _ = epochs.save(&eps);
 }
 
 #[cfg(test)]
