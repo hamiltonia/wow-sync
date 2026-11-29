@@ -455,3 +455,127 @@ New or residual findings only. The original F-6 to F-9 notes are unchanged.
 | major | 1 (F-1 residual) |
 | minor | 3 (RR-1, RR-2, RR-3) |
 | note | 3 (RR-4, RR-5, RR-6) |
+
+## Final check (`git diff 6975915..main`, main `2eb309c`)
+
+**What I ran:**
+- I re-read the diff for `provider.rs`, the `service.rs` repair step, `settings_cycle.rs`
+  `load_source`, and app `diag_log.rs` and `backend.rs` `adopt`.
+- **e2e:** `cargo test -p wow-sync-runtime --lib review_fixes`.
+  - I added one throwaway probe: my original F-1 scenario.
+  - Once single-threaded: **11 passed, 0 failed**.
+  - Three more times in parallel: **11 passed** each time.
+- **Log redaction:** one throwaway probe in the app crate, `cargo test -p wow-sync-app zz_final`.
+- I reverted both probes and committed neither.
+- I did not run the full workspace suite or any real-machine scenario.
+
+### Status
+
+| Item | Status | Basis |
+|---|---|---|
+| F-1 rest (no new add-on) | **fixed** | My original scenario, with no restart, no forget and no new add-on, now converges: B reports Failed, and A's next pass distrusts and re-uploads the object (`service.rs:4190` `repair_step`). The probe printed `FINAL-F1 round 0: blob="alpha-v1" b=Some("alpha-v1")`. The timer sweep (every 10 min) covers aged or unknown entries without a publish. |
+| RR-1 future stamp | **fixed** | `load_verified` drops stamps more than 60 s in the future, and `probe_object` refuses them as well. Covered by `a_future_stamp_in_the_remembered_checks_is_not_believed`, which passed. |
+| RR-2 corrupt source file | **fixed** | `load_source` now treats both an unreadable file and an unparsable one as pending (fails closed). Covered by `an_unreadable_settings_source_file_keeps_the_hold`, which passed. Resolve still works because `push_once` is `None`. |
+| RR-3 Log redaction | **partially fixed** | Fixed: quoted, bracketed and space-containing absolute paths; UNC after punctuation; roots added in `adopt`; `WTF\Account` names. A residual remains; see FC-1. |
+
+### Findings
+
+**FC-1 (minor): a realm folder with a space still leaks the rest of the realm name and the character name**
+
+- **Location:** `crates/wow-sync-app/src/diag_log.rs` `hide_wtf_names`. `ends_segment` treats
+  whitespace as the end of a segment.
+- **Probe output:** `<wow>\_retail_\WTF\Account\MYACC\Argent Dawn\Thrall\SavedVariables\Foo.lua`
+  is logged as `…\WTF\Account\<account>\<realm> Dawn\Thrall\SavedVariables\Foo.lua`.
+- **Why it matters:**
+  - Realm names with spaces are common (Argent Dawn, Twisting Nether).
+  - After `<wow>` labelling the path is no longer absolute, so `hide_other_paths` does not
+    swallow the rest.
+- **Lesser case in the same function:** `D:\Games, old\WoW\x.lua` is logged as
+  `<path>, old\WoW\x.lua`, because `, ` ends a path. This is rare.
+- **Suggested fix:** inside `WTF\Account\`, end a segment only at a separator. For example, use
+  `<character>` up to the next `\` or `/`, or up to `SavedVariables`.
+- **Suggested test:** the probe line above contains none of `Dawn` or `Thrall`.
+
+**FC-2 (note): test isolation of the process-global verified cache**
+
+- **Shared state:** `VERIFIED`, `VERIFIED_DIRTY`, `REVERIFY_WINDOW` and `OBJECTS_REREAD` are
+  process-global. The e2e tests share them, and three of them call
+  `forget_verified_for_tests()`.
+- **Flakiness risk to CI is low.**
+  - A concurrent `forget` only removes trust, which causes more hashing and more repair.
+  - No e2e test asserts that a damaged object stays trusted. The trust assertions are in the
+    adapters unit test, and only that test calls `forget` in its own binary.
+  - A concurrent `save_verified` can clear the dirty flag before another test's root is written
+    (the global `VERIFIED_DIRTY` swap). That too only causes extra hashing after a restart.
+  - Four runs (one serial, three parallel) were all green.
+- **Masking risk is real but nondeterministic.**
+  - Examples: `a_peer_that_cannot_verify_an_object_gets_it_repaired_by_the_publisher` and
+    `a_future_stamp_…` could pass even if their specific mechanism (the suspect path, the
+    future-stamp check) regressed.
+  - That happens only if a parallel test's `forget` lands between the publisher's passes.
+- **Suggested fixes (either):**
+  - Have the `forget` and `age` test helpers act on one root only, as `age_verified_for_tests`
+    already does.
+  - Mark the cache-dependent tests serial.
+- **Production holds no stale state across roots or groups.**
+  - Keys are `(provider root, rel)`, and `rel = groups/{g}/blobs/…`, so roots and groups never
+    alias.
+  - An entry is trusted only while the size and mtime of that exact file are unchanged.
+  - After a provider-folder change, the new root has no entries until a restart, because
+    `verified_loaded` stays true (`service.rs:3945`). Its objects are hashed, which is safe.
+  - The file is then rewritten with the new root header, and the old root's lines are dropped
+    from disk, which is harmless.
+  - A group switch keeps old-group entries in memory. They are keyed by the old group id and
+    are never consulted.
+
+**FC-3 (note): the first repair sweep with no cache file hashes every group object at once**
+
+- **Location:** `service.rs:4248`. `last_sweep_ms` starts at 0, so the first pass after start
+  sweeps.
+- **Cause:** `reverify_exhausted` counts only re-checks of aged entries. Unknown entries are
+  hashed in full without a budget.
+- **When it happens:** on the first start after upgrading from v0.4.0, or after the cache file
+  is lost, or after moving the provider folder.
+- **Effect:**
+  - It is a one-off full read of the group's objects. It yields to quit (`Yielded` returns).
+  - It is safe, but slower than OD-15's "about 3 s" first-publish expectation, which assumes
+    the file is present.
+
+**FC-4 (note): any Failed report from a peer causes a full re-hash of that package**
+
+- **Location:** `service.rs:4223`. Every `ReportKind::Failed` result, from any peer state with a
+  new seq, triggers `distrust_object` and a full hash of that package's objects. This path has
+  no budget.
+- **Effect:**
+  - A peer with a persistent unrelated failure (disk full, access denied) makes the publisher
+    re-hash the package each time that peer publishes a new state.
+  - The cost is bounded by package size, and each `(computer, seq)` is handled once.
+  - It is wasted work, not unsafe.
+- **Suggested refinement:** act only on a verification-failure reason, if the report carries
+  one.
+
+### Re-checked and sound
+
+- **Gates:** `repair_step` uses the same gates as `publish_step`: no journals left and standing
+  Active. It also uses the same publishable set (`inventory_without(withheld)`), so it cannot
+  upload anything a publish would not.
+- **Yielding:** `repair_step` yields to quit, and its cursor resumes the sweep.
+- **`save_verified`:** it now also writes when the file is missing.
+- **Future-stamp slack:** 60 s.
+- **Fail-closed source record:** a pending record with an empty folder is still resolvable by
+  both choices.
+- **`hide_root` in `adopt`:** a folder chosen after start is labelled at once, and the old
+  location stays hidden.
+- **Root matching:** it ignores letter case and slash style, and requires a path boundary, so
+  `WoW2` is not matched as `WoW`.
+- **Unbounded `<path>`:** it now hides to the end of the line, which over-redacts rather than
+  leaks.
+
+### Final-check counts (new findings only)
+
+| Severity | Count |
+|---|---|
+| critical | 0 |
+| major | 0 |
+| minor | 1 (FC-1) |
+| note | 3 (FC-2, FC-3, FC-4) |
