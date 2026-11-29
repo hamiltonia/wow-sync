@@ -67,10 +67,42 @@ fn bytes_of(done: u64, total: u64) -> String {
     }
 }
 
-/// Whether a publish total is the planned, final one. The runtime does not say so yet, so it
-/// never is; "of N" must not appear until it does.
-fn publish_total_is_planned(_e: &ProgressEvent) -> bool {
-    false
+/// Whether a publish total is the planned, final one. The runtime fixes the publishing totals
+/// before the first object, so for its Publishing events they always are; a total that can
+/// still grow must use the "so far" wording instead.
+fn publish_total_is_planned(e: &ProgressEvent) -> bool {
+    e.phase == Phase::Publishing
+}
+
+/// The counts cover the whole pass (every object it checks, not only uploads), so they say
+/// "checked". "N of N" appears only when the planned total is reached.
+fn publishing_text(e: &ProgressEvent, planned: bool) -> String {
+    let head = match &e.current {
+        Some(c) => format!("Publishing {c}"),
+        None => "Publishing changes".into(),
+    };
+    if !planned {
+        let sent = if e.bytes_done > 0 {
+            format!(", {} sent so far", size_text(e.bytes_done))
+        } else {
+            String::new()
+        };
+        return format!(
+            "{head}: {} {}{sent}",
+            group_digits(e.items_done),
+            if e.items_done == 1 { "file" } else { "files" }
+        );
+    }
+    let bytes = if e.bytes_total > 0 {
+        format!(", {}", bytes_of(e.bytes_done, e.bytes_total))
+    } else {
+        String::new()
+    };
+    format!(
+        "{head}: {} of {} files checked{bytes}",
+        group_digits(e.items_done),
+        group_digits(e.items_total)
+    )
 }
 
 /// The headline for one event. `None` when the pass is idle.
@@ -139,42 +171,7 @@ pub fn text(e: &ProgressEvent) -> Option<String> {
             (None, n) if n > 1 => format!("Removing {}", plural(n, "add-on", "add-ons")),
             (None, _) => "Removing add-ons".into(),
         },
-        Phase::Publishing if e.items_total > 0 => {
-            let head = match &e.current {
-                Some(c) => format!("Publishing {c}"),
-                None => "Publishing changes".into(),
-            };
-            // The totals grow while the pass finds more to send, so "N of N" would read as
-            // finished. Until the runtime says the total is planned, only the sent part shows.
-            if !publish_total_is_planned(e) {
-                let sent = if e.bytes_done > 0 {
-                    format!(", {} sent so far", size_text(e.bytes_done))
-                } else {
-                    String::new()
-                };
-                return Some(format!(
-                    "{head}: {} {}{sent}",
-                    group_digits(e.items_done),
-                    if e.items_done == 1 { "file" } else { "files" }
-                ));
-            }
-            let bytes = if e.bytes_total > 0 {
-                format!(", {}", bytes_of(e.bytes_done, e.bytes_total))
-            } else {
-                String::new()
-            };
-            // The counts cover the whole pass, not only the add-on being named.
-            let scope = if e.current.is_some() {
-                " in this pass"
-            } else {
-                ""
-            };
-            format!(
-                "{head}: {} of {} files{scope}{bytes}",
-                group_digits(e.items_done),
-                group_digits(e.items_total)
-            )
-        }
+        Phase::Publishing if e.items_total > 0 => publishing_text(e, publish_total_is_planned(e)),
         Phase::Publishing => match &e.current {
             Some(c) => format!("Publishing {c}"),
             None => "Publishing changes".into(),
@@ -499,20 +496,34 @@ mod tests {
         let mut e = ev(3, Phase::Publishing);
         e.items_done = 3;
         e.items_total = 7;
-        assert_eq!(text(&e).unwrap(), "Publishing changes: 3 files");
+        assert_eq!(
+            text(&e).unwrap(),
+            "Publishing changes: 3 of 7 files checked"
+        );
         e.current = Some("ElvUI".into());
         e.bytes_done = 1_288_490_189;
         e.bytes_total = 1_932_735_283;
         assert_eq!(
             text(&e).unwrap(),
-            "Publishing ElvUI: 3 files, 1.2 GB sent so far"
+            "Publishing ElvUI: 3 of 7 files checked, 1.2 of 1.8 GB"
         );
-        // Totals that are still growing must never read as a finished "N of N".
+        e.items_done = 313;
+        e.items_total = 35_743;
+        assert_eq!(
+            text(&e).unwrap(),
+            "Publishing ElvUI: 313 of 35,743 files checked, 1.2 of 1.8 GB"
+        );
+        // "N of N" shows only when the planned total is reached.
+        e.items_done = 35_743;
+        let done = text(&e).unwrap();
+        assert!(done.contains("35,743 of 35,743 files checked"), "{done}");
+        e.items_done = 35_742;
+        assert!(!text(&e).unwrap().contains("35,742 of 35,742"));
+        // A total that is not planned never reads as finished.
         e.items_done = 682;
         e.items_total = 682;
         e.bytes_done = 15_518_924;
-        e.bytes_total = 15_518_924;
-        let t = text(&e).unwrap();
+        let t = publishing_text(&e, false);
         assert_eq!(t, "Publishing ElvUI: 682 files, 14.8 MB sent so far");
         assert!(!t.contains(" of "), "{t}");
         assert_eq!(text(&ev(4, Phase::Idle)), None);

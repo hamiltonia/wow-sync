@@ -53,6 +53,19 @@ Explained, not a bug: the runtime's `PublishProgress` counts files for the whole
 sent now. The text now says "in this pass" when a name is shown ("Publishing BigFive: 27 of 1,867 files in this
 pass"). Test: `progress_ui` publishing-with-name test.
 
+## Round 9 (planned publish totals)
+
+Runtime (369ceb0) makes `items_total`/`bytes_total` planned totals during
+`Phase::Publishing`. `publish_total_is_planned` is now true for that phase;
+headline: "Publishing BigTwo: 313 of 35,743 files checked, 1.1 of 3.5 GB".
+Non-planned totals keep "Publishing X: 682 files, 14.8 MB sent so far".
+"N of N" shows only when done equals the planned total (test).
+Overview, tray tooltip and Quit sheet all read `ProgressView.text`; test
+`model::tests::overview_tray_and_quit_sheet_use_the_same_publishing_wording`.
+
+Mutation checks (both fail `headline_text_for_each_phase`): planned flag forced
+false; " checked" wording removed. Requests to runtime: none.
+
 ## Round 8 (R12-check: G1, G3, window Quit)
 
 - G1: `LogTail` passes every line through `diag_log::redact_for_display` (chosen roots, profile, other paths, WTF

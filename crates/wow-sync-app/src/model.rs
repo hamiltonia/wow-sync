@@ -2220,6 +2220,20 @@ mod tests {
     }
 
     #[test]
+    fn overview_tray_and_quit_sheet_use_the_same_publishing_wording() {
+        let text = String::from("Publishing BigTwo: 313 of 35,743 files checked, 1.1 of 3.5 GB");
+        let mut w = enrolled();
+        w.busy = Some(Busy::Syncing { done: 0, total: 0 });
+        w.progress = Some(crate::progress_ui::ProgressView {
+            text: text.clone(),
+            ..Default::default()
+        });
+        assert!(headline(&w).text.contains(&text), "{}", headline(&w).text);
+        assert!(tray_tooltip(&w).contains(&text), "{}", tray_tooltip(&w));
+        assert!(quit_sheet_for(&w, false).unwrap().contains(&text));
+    }
+
+    #[test]
     fn the_service_account_of_the_wait_wins_when_it_has_one() {
         let mut w = enrolled();
         w.busy = Some(Busy::Syncing { done: 0, total: 0 });

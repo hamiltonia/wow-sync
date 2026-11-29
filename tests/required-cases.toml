@@ -2175,4 +2175,12 @@ tests = [
     "app::close_tests::only_the_main_window_can_start_a_quit_by_closing",
 ]
 
+[[case]]
+id = "R12-app:planned-publish-totals-checked-wording"
+tier = "offline"
+tests = [
+    "progress_ui::tests::headline_text_for_each_phase",
+    "model::tests::overview_tray_and_quit_sheet_use_the_same_publishing_wording",
+]
+
 # <<< section: R12-app
