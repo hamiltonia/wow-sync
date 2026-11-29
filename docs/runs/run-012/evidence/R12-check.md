@@ -312,3 +312,178 @@ Screenshots: [early publish](R12-check/candidate-first-publish.png),
   reverify a new dispatch artifact and finish the valid window-Quit matrix.
   No numeric remaining-credit claim is invented; D-34 specifies no AIU
   ceiling, and no nested worker budget was created.
+
+## Round 2 — dispatch 46221408518
+
+**Result: G1/G3 and the required shown-window Quit checks pass, but G2
+still fails for a session started immediately after Keep (G4 below).
+No release approval.**
+
+### Artifact and scope
+
+- Assigned branch fast-forwarded to
+  `772a0f1203921fcf2f09fe1a0a2ec7e214d57ece`.
+- First action was hashing the supplied `artifact2` ZIP; it matched
+  `E612DFCCC0049DB1FD76C0DB3018D7F98AD43870630076413FF12880B8939075`.
+- Extracted dispatch EXE, never a local build:
+  `C471B10F248CED3DB94A55875B41D1CE5B53E779CFAE72F1EB7B7D6724A22983`.
+- New labs use `round2-*` names under the same permitted lab root. The
+  earlier owner-size add-on tree was copied read-only; settings fixtures
+  were created fresh. Host, synthetic identity and hard boundaries remain
+  as above. No sub-agents, owner-state access or real game/add-on execution.
+
+### Results
+
+| Requested item | Status | Observed result |
+|---|---|---|
+| 1: exact G2 baseline → change → Keep → session → end | FAIL | Fresh reproduction: A captured the session, B retained baseline for 90 seconds; G4. |
+| 1: pause before choosing a source | PASS | On the next folder change, a completed session remained unshared while the choice was pending. |
+| 1: delayed post-Keep control | PASS | With 15 seconds of idle passes after Keep, epoch was clean and the next completed session reached B. This does not replace the failed exact case. |
+| 2: G1 legacy Log and Copy privacy | PASS | All planted paths and spaced identities absent from native Log text and Copy; old lines remained present, redacted. |
+| 3: G3 fixed publish totals | PASS | 118 native headline samples, one total (35,745), zero premature equal counts; early/late screenshots. |
+| 4: shown sidebar Quit during publish | PASS | Actual active publish interrupted; 74 ms exit; clean restart and no object rewrites. |
+| 4: shown sidebar Quit during install | PASS | Actual active apply interrupted; 1,057 ms exit; no partial live folder; complete verified restart. |
+| 4: shown idle Quit | PASS | Actual button exits, including 94 ms and 78 ms; deferred UI readiness was rechecked before invoking. |
+| 4: hidden idle window Quit | PASS | Valid loaded-main close policy, first-close sheet handled; zero visible windows, 83 ms exit. |
+| 4: hidden publish/install window Quit | NOT RUN | Not expanded beyond the valid hidden-idle route and required shown-busy cases. |
+| 5: F-1 unchanged-source repair | PASS | Same size/mtime corrupt object rejected by C, then repaired by sole resumed publisher A; source records unchanged. |
+| 5: F-2 pause/Keep recovery/Share confirmation | PASS | Pause held; Keep recovered original A2 bytes; first Share opened confirmation, cancel preserved B, final confirmation converged. |
+| 5: small-change publish timing | PASS | Owner-size pass summary: 3,298 ms. |
+| 5: hidden memory ≤100 MiB | PASS, sampled | Peak private resident 62.94 MiB over 60 seconds, all windows hidden. |
+| 5: one v0.3.3 operation each direction | PASS | Update 1.1 candidate→0.3.3, then 1.2 reverse; TOC and main.lua hashes matched. |
+| Optional second paired first-publish/first-apply timings | NOT RUN | An unpaired candidate first publish was measured; no second baseline/apply pair is claimed. |
+
+### G4 — major: Keep still loses automatic sharing if play starts before the next idle pass
+
+Related intent: R-07/R-08, A-11; remaining G2 failure, narrower than the
+round-one permanent failure.
+
+**Executed reproduction, fresh `round2-source-recheck`:**
+
+1. Create A/B, enable matching synthetic account settings, choose A master
+   and explicitly share `A-baseline`; verify both live hashes match.
+2. Change A to A2, whose settings contain `A2-baseline`. Observe the pending
+   source choice and B still at the group baseline.
+3. Choose **Use the group's settings**. Wait until A2's live file actually
+   equals B's baseline; retain the original 36-byte A2 recovery copy.
+4. Without an extra settling/idle delay, start the lab `Wow.exe` signal
+   from A2. After five seconds, edit Alpha to `new-folder-play-session`;
+   five seconds later stop the recorded dummy process.
+5. Observe subsequent normal passes for 90 seconds, without another choice,
+   pause, pin, restore or explicit push.
+
+Expected: the next completed master session publishes normally once Keep
+has adopted the group copy. No undocumented idle window is required.
+
+Actual at **04:18:49.462198Z**:
+
+- A: `3BB2A4E7678F9F0C462BC5CB42F5799A83DC2853A97ECAE93A2129085B92E94A`
+  (`new-folder-play-session`).
+- B: `DF3747CE8F31DCFA2B093C2E9768CDADA4285F91D4F41DAC1AF0375645B522AB`
+  (`A-baseline`).
+- Captured epoch: `epoch_clean:false`, `capture_seq:3`,
+  `capture_kind:"session_end"`.
+- Keep recovery still contains `A2-baseline`, 36 bytes, SHA-256
+  `6A5B8B1B14ECBBDB062742F51B59BF1994F936C45DAE992C85F8F76AF6A836A4`.
+
+The UI says **Changed here, not shared** while its main headline says
+**This computer is up to date**. [Native failure view](R12-check/round2-keep-session-failed.png).
+
+**Control and narrowing:** a later Keep, followed by 15 seconds of idle
+passes, persisted `epoch_clean:true` before play. Its next completed session
+converged to `5373EB81984206852795DEBED5B76463C5DC83FAEC5F8A9E53488DCB24B1C8ED`
+on A2/B. Keep resets authority activation; the new `Case::InSync` repair
+only runs on a subsequent idle evaluation. Starting play before that
+evaluation preserves the dirty epoch. The control does not erase the fresh,
+immediate-session failure.
+
+Raw: `round2-source-recheck\baseline.json`, `before-keep.json`,
+`keep-recovery.json`, `after-keep-session.json`, `after-keep-epoch.json`,
+`delayed-keep-before-session-epoch.json`, `delayed-keep-session-control.json`
+and app logs.
+
+### Other passing observations
+
+- **Legacy privacy:** fresh log seeded before launch with the prior v0.4.0
+  startup line, current lab roots, another quoted spaced path and spaced
+  WTF identities. Copy contained `<wow>`, `<provider>`, `<path>`,
+  `<account>\<realm>\<character>`, and none of the planted private strings.
+  Native Log text independently passed the same checks.
+  [Redacted legacy Log](R12-check/round2-legacy-log.png).
+  Raw: `round2-legacy\planted-lines.txt`, `copied-log.txt`, `log-ui.txt`,
+  `privacy-result.json`.
+- **Planned totals:** early **1 of 35,745 files checked**, late
+  **26,918 of 35,745 files checked**; byte total stayed 3.5 GB in these views.
+  All 118 sampled publishing headlines had the same file total and
+  `done < total`; no sampled premature `N of N`. First-publish whole-pass
+  summary was **91,706 ms**, excluding initial setup inspection.
+  [Early](R12-check/round2-publish-early.png) /
+  [late](R12-check/round2-publish-late.png).
+  Raw: `round2-owner\publish-observations.json`, `publish-result.json`,
+  `small-change-timing.txt`, app log.
+- **Shown busy Quit:** `round2-window2` used the runtime's immediate
+  **started publishing changes** line, not deferred app phase logging.
+  [Publishing sidebar](R12-check/round2-window2-publish.png) /
+  [installing sidebar](R12-check/round2-window2-install.png).
+  Interrupted publish retained **125** objects, rewrote **zero** on restart,
+  created **zero** new source records and changed **zero** old records.
+  Interrupted apply left **zero** partial live folders; restart completed
+  40 add-ons and independently verified **6,400 binary hashes**, zero
+  mismatches. Actual Quit/ready lines occur while the runtime operation
+  is active. Both exits met two seconds; no waiting-sheet timing is substituted.
+  Raw: `round2-quit-results.jsonl`, `round2-window2\publish-resume.json`,
+  `apply-resume.json`, `independent-resume-hashes.json` and logs.
+- **Procedural exclusions:** first `round2-window` publisher Quit was
+  delivered after completion because its phase-log trigger was deferred;
+  its new state record is not claimed as an interrupted-publication pass.
+  Its valid apply also resumed with all 6,400 hashes matching. At final idle
+  restart, an initial check found no accessible button; a later readiness
+  check found the visible control and measured successful actual invokes. These
+  are retained harness attempts, not additional product findings.
+- **Hidden idle:** GUI set closing-quits, first close displayed the sheet,
+  Hide preserved `closing_quits=1` and `first_close_seen=1`. A second owned
+  WM_CLOSE, with zero visible windows in the loaded main view, exited in
+  83 ms. Raw: `round2-hidden-idle.json`.
+- **F-1:** bad hash `3B217F90B879555CE94811185E9ED69DBDDBD2DF093208483FF8B3A5E2577D57`
+  replaced by original `883CD60D456F10CD9A2747AFEA3FEA4667B2D7284FFF118DB75DDAF029193EE7`.
+  A/B were paused; C had no live Alpha and blob remained bad. Resume A only:
+  blob repaired and C converged; A source records **3 before/3 after/0 changed**.
+  Raw: `round2-source-recheck\repair-result.json`.
+- **F-2:** a completed A3 session while source choice remained pending did
+  not reach B. Cancel from Share confirmation also left B at the baseline;
+  final confirmation applied the selected A3 bytes. Raw:
+  `pending-session-held.json`, `share-confirmation-ui.txt`,
+  `share-cancel-peer.json`, `confirmed-share.json`.
+- **Memory:** standalone native sampler after owner-size UI use:
+  1,864 samples / 60.352 seconds / zero visible-window samples.
+  Private resident peak **65,994,752 B (62.94 MiB)**; private commit
+  **133,795,840 B**; working set **106,450,944 B**. No app-owned child at
+  final snapshot (`[null]` serialization again means empty). No full soak
+  or new GPU peak claimed. Raw: `round2-owner\memory-A.csv`,
+  `memory-A-summary.json`.
+- **v0.3.3:** both update directions checked main.lua and TOC independently;
+  exact hashes/UTC are in `round2-source-recheck\compat-results.jsonl`.
+  This is the requested two-operation spot check, not another full six-case run.
+
+### Round 2 handoff
+
+The failed immediate G2 case remains a release blocker; fix G4 and
+independently rerun that exact sequence, not only the delayed control.
+No other new product finding is asserted.
+
+All **59 cumulative recorded launches** passed the lab-root audit; all
+recorded apps are now gone. Cleanup stopped only identity-revalidated
+owned PIDs; synthetic games had already been stopped. Both worktrees were
+clean before this evidence append; no worker changes appeared in main.
+Six additional owned-window/lab-only screenshots accompany this appendix.
+
+Local `round2-raw-manifest.json` seals **831** evidence files; SHA-256:
+`a52592e70f59f42e40bddf7a37b021dbe26b8c0448aa86fb174ce93e3ba455c3`.
+It has its own name; the historical round-one manifest was not overwritten.
+As before, payload trees/OS caches are excluded, and payload byte checks
+have independent ledgers. No Cargo tiers, real Dropbox, owner log audit,
+global OS-write trace, full historical status matrix or long soak were
+performed by this worker in round 2.
+
+Appendix validation: all 15 relative evidence links resolved and
+`git diff --check` passed.
