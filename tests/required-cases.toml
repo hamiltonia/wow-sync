@@ -2185,4 +2185,11 @@ tests = [
     "model::tests::overview_tray_and_quit_sheet_use_the_same_publishing_wording",
 ]
 
+[[case]]
+id = "R12-app:g4-unshared-settings-headline"
+tier = "offline"
+tests = [
+    "settings_ui::tests::unshared_local_changes_never_read_as_up_to_date",
+]
+
 # <<< section: R12-app

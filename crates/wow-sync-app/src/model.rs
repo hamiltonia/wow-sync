@@ -180,7 +180,10 @@ pub fn headline(w: &World) -> Head {
         match w.view.headline {
             Headline::Ok => match &w.done_note {
                 Some(n) => (n.clone(), Tone::Ok),
-                None => ("This computer is up to date".to_string(), Tone::Ok),
+                None => match crate::settings_ui::unshared_changes_headline(w) {
+                    Some(t) => (t, Tone::Help),
+                    None => ("This computer is up to date".to_string(), Tone::Ok),
+                },
             },
             Headline::Working => (
                 match &w.busy {

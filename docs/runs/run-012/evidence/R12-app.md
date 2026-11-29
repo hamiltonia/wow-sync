@@ -53,6 +53,15 @@ Explained, not a bug: the runtime's `PublishProgress` counts files for the whole
 sent now. The text now says "in this pass" when a name is shown ("Publishing BigFive: 27 of 1,867 files in this
 pass"). Test: `progress_ui` publishing-with-name test.
 
+## Round 10 (R12-check round 2: G4 app side)
+
+When a settings unit is `LocalDifferent` (changed here, not shared), the
+"up to date" headline is replaced by "Settings changed here \u2014 not shared
+yet" (tone Help); `settings_ui::unshared_changes_headline`, used in
+`model::headline` only where it would have said "up to date". Test
+`unshared_local_changes_never_read_as_up_to_date`; mutation (keep the
+up-to-date text) fails it. Requests to runtime: none.
+
 ## Round 9 (planned publish totals)
 
 Runtime (369ceb0) makes `items_total`/`bytes_total` planned totals during
