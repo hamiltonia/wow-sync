@@ -2165,4 +2165,14 @@ tests = [
     "diag_log::tests::spaced_account_and_realm_folder_names_are_hidden_whole",
 ]
 
+[[case]]
+id = "R12-app:check1-legacy-log-redaction-publish-wording-window-quit"
+tier = "offline"
+tests = [
+    "log_tail::tests::legacy_lines_are_redacted_when_shown_and_copied",
+    "progress_ui::tests::headline_text_for_each_phase",
+    "app::close_tests::the_window_quit_button_is_named_quit_at_both_widths",
+    "app::close_tests::only_the_main_window_can_start_a_quit_by_closing",
+]
+
 # <<< section: R12-app

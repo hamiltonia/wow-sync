@@ -67,6 +67,12 @@ fn bytes_of(done: u64, total: u64) -> String {
     }
 }
 
+/// Whether a publish total is the planned, final one. The runtime does not say so yet, so it
+/// never is; "of N" must not appear until it does.
+fn publish_total_is_planned(_e: &ProgressEvent) -> bool {
+    false
+}
+
 /// The headline for one event. `None` when the pass is idle.
 pub fn text(e: &ProgressEvent) -> Option<String> {
     let cur = e
@@ -138,6 +144,20 @@ pub fn text(e: &ProgressEvent) -> Option<String> {
                 Some(c) => format!("Publishing {c}"),
                 None => "Publishing changes".into(),
             };
+            // The totals grow while the pass finds more to send, so "N of N" would read as
+            // finished. Until the runtime says the total is planned, only the sent part shows.
+            if !publish_total_is_planned(e) {
+                let sent = if e.bytes_done > 0 {
+                    format!(", {} sent so far", size_text(e.bytes_done))
+                } else {
+                    String::new()
+                };
+                return Some(format!(
+                    "{head}: {} {}{sent}",
+                    group_digits(e.items_done),
+                    if e.items_done == 1 { "file" } else { "files" }
+                ));
+            }
             let bytes = if e.bytes_total > 0 {
                 format!(", {}", bytes_of(e.bytes_done, e.bytes_total))
             } else {
@@ -479,14 +499,22 @@ mod tests {
         let mut e = ev(3, Phase::Publishing);
         e.items_done = 3;
         e.items_total = 7;
-        assert_eq!(text(&e).unwrap(), "Publishing changes: 3 of 7 files");
+        assert_eq!(text(&e).unwrap(), "Publishing changes: 3 files");
         e.current = Some("ElvUI".into());
         e.bytes_done = 1_288_490_189;
         e.bytes_total = 1_932_735_283;
         assert_eq!(
             text(&e).unwrap(),
-            "Publishing ElvUI: 3 of 7 files in this pass, 1.2 of 1.8 GB"
+            "Publishing ElvUI: 3 files, 1.2 GB sent so far"
         );
+        // Totals that are still growing must never read as a finished "N of N".
+        e.items_done = 682;
+        e.items_total = 682;
+        e.bytes_done = 15_518_924;
+        e.bytes_total = 15_518_924;
+        let t = text(&e).unwrap();
+        assert_eq!(t, "Publishing ElvUI: 682 files, 14.8 MB sent so far");
+        assert!(!t.contains(" of "), "{t}");
         assert_eq!(text(&ev(4, Phase::Idle)), None);
     }
 

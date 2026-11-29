@@ -53,6 +53,20 @@ Explained, not a bug: the runtime's `PublishProgress` counts files for the whole
 sent now. The text now says "in this pass" when a name is shown ("Publishing BigFive: 27 of 1,867 files in this
 pass"). Test: `progress_ui` publishing-with-name test.
 
+## Round 8 (R12-check: G1, G3, window Quit)
+
+- G1: `LogTail` passes every line through `diag_log::redact_for_display` (chosen roots, profile, other paths, WTF
+  names) as it is read, so old lines are redacted in the tab and in Copy. Test plants WoW/provider roots, a quoted
+  spaced path and a spaced account/realm.
+- G3: publishing headline is "Publishing X: 682 files, 14.8 MB sent so far"; "of N" only when
+  `publish_total_is_planned` says so. It returns false until the runtime provides a planned/incremental marker
+  (request: relay field names, then wire it there).
+- Window Quit: "Quit WoW Sync" button at the bottom of the sidebar and on the starting/set-up screens; closing the
+  set-up window still hides (`close_step`). Lab (A, --dev, run18): during an active publishing pass the window Quit button was found
+  by UI Automation, invoked, and the app exited ("quit requested ... safe to stop, exiting"). Screenshot of the busy
+  window failed (window handle hidden); not claimed.
+- Mutations (each failed its test, reverted): no display redaction, planned always true, Quit label changed.
+
 ## Round 7 (FC-1)
 
 - Account and realm folders under `WTF\Account\` are redacted per path component (end at a separator, quote or

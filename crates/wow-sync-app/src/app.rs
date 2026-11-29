@@ -2348,12 +2348,20 @@ impl Render for Shell {
             } else {
                 None
             };
+            let quit = self.btn(
+                "quit-window",
+                quit_button_label(false),
+                Bk::Secondary,
+                Act::Quit,
+                cx,
+            );
             div()
                 .size_full()
                 .flex()
                 .flex_col()
                 .child(content)
                 .children(setup_sheet)
+                .child(div().flex().justify_end().p(u(8.)).child(quit))
                 .into_any_element()
         } else {
             let header = self.header_view(cx);
@@ -2733,7 +2741,14 @@ impl Shell {
                 });
             col = col.child(row);
         }
-        col.into_any_element()
+        let quit = self.btn(
+            "quit-window",
+            quit_button_label(collapsed),
+            Bk::Secondary,
+            Act::Quit,
+            cx,
+        );
+        col.child(div().flex_1()).child(quit).into_any_element()
     }
 
     fn banner_view(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -2984,6 +2999,16 @@ mod log_tests {
     }
 }
 
+/// The window's own Quit button, present in the main window and on the setup and starting
+/// screens, so a pass that is running never leaves Quit hidden behind a page.
+fn quit_button_label(collapsed: bool) -> &'static str {
+    if collapsed {
+        "Quit"
+    } else {
+        "Quit WoW Sync"
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum CloseStep {
     FirstCloseSheet,
@@ -3014,5 +3039,20 @@ mod close_tests {
         assert_eq!(close_step(false, false, false), CloseStep::FirstCloseSheet);
         assert_eq!(close_step(false, true, true), CloseStep::Quit);
         assert_eq!(close_step(false, true, false), CloseStep::Hide);
+    }
+
+    #[test]
+    fn the_window_quit_button_is_named_quit_at_both_widths() {
+        for collapsed in [false, true] {
+            assert!(quit_button_label(collapsed).starts_with("Quit"));
+        }
+        assert!(quit_button_label(false).len() > quit_button_label(true).len());
+    }
+
+    #[test]
+    fn only_the_main_window_can_start_a_quit_by_closing() {
+        // Closing the setup or starting window hides it; Quit is the button, the tray or Ctrl+Q.
+        assert_eq!(close_step(true, true, true), CloseStep::Hide);
+        assert_eq!(close_step(false, true, true), CloseStep::Quit);
     }
 }
