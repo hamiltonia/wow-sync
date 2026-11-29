@@ -1,0 +1,314 @@
+# R12-check — v0.4.1 dispatch-artifact verification
+
+**Result: not all release gates pass.** G2 is a major settings regression;
+G1 and G3 are minor privacy/status findings. The complete window-Quit matrix
+also remains blocked/not run. This report does not approve release.
+
+## Identity, authority and environment
+
+- Packet: [R12-check](../packets/R12-check.md), [COMMON](../packets/COMMON.md),
+  and the [D-34-approved plan](../PLAN.md). Role: independent verification.
+  The packet specifies gpt-6.1-sol; runtime model attestation belongs to the
+  orchestrator's launch record, not an inference from this packet.
+- Checkout: `D:\GitHub\wow-sync.worktrees\R12-check`, branch
+  `run012/R12-check`, starting HEAD
+  `58b1ef767767418dacb3f5b9ac7f70c506874181`.
+- Candidate: release dispatch **46205819572**, that same commit.
+  The supplied ZIP was hashed **before launching it**:
+  `50F7CBCBCF7E2B0A43BD133DE649FB61E08BAB9C2490E0E9DB6837C1EFE7B28D`.
+  Extracted EXE SHA-256:
+  `95C64BCE0911C0E6D76A2797C74797F886D2107C6E1EE6453C2325B10897FC4C`.
+- v0.4.0 was downloaded from the GitHub release. ZIP SHA-256:
+  `55681EBE4E086F8A9FF4F67746B9B2C8C14C0087E79BA0C785CC12D1AE591FEE`.
+  EXE: `BF3F06C6F1B9FC134B800C865DA13AE70BB71D834354B13A2D3071EF4188DD8A`.
+- v0.3.3 was copied from the previously downloaded R11 lab release and
+  checked against its sidecar. ZIP SHA-256:
+  `CE0445F9E7748DE7023DAF4F585348F98C9BF93094BDBB747D9A99C14CEF9697`.
+- Actual host: Windows 11 Pro **10.0.26300**, x64, Intel Core i7-13700HX,
+  16 cores/24 logical processors, 66,773,320 KiB visible RAM. Defender
+  remained active. This is one Windows host, not the full supported-OS matrix.
+- Candidate/baseline means the extracted release EXE only. No local app
+  build was used, and no sub-agents were spawned.
+
+## Check results
+
+Statuses apply to the observations below, not entire acceptance rows.
+
+| Packet/check | Status | Actual observation |
+|---|---|---|
+| 1: first/no-change/one-change publish timings | PASS | Both release artifacts measured on matched owner-size lab data; table below. |
+| 1: about 40 small changes | PASS, folder workload | Forty existing add-on **folders**, not forty distinct logical packages, changed in each matched run. Forty distinct logical-package changes were NOT RUN. |
+| 2: current publish/apply phase, name and counts | PASS | Long publish and apply showed the active operation and disabled `Syncing…`, not an enabled `Sync now`/idle Waiting headline. |
+| 2: meaningful publish totals | FAIL | Denominators grow with completed counts; G3. |
+| 3: tray Quit, shown/hidden, idle/publish/install | PASS | Actual owned native Quit-menu clicks; exit/resume results below. |
+| 3: window Quit while shown, idle | PASS | Actual visible Quit button; successful idle samples include 31–104 ms. |
+| 3: window Quit while shown, publish/install | BLOCKED | App-settings control unavailable during the scoped restart's initial pass; keyboard attempt could not obtain OS foreground ownership and sent no keys. |
+| 3: hidden-window Quit during publish | BLOCKED | Owned WM_CLOSE hid the startup/setup window; it did not deliver Quit. |
+| 3: hidden-window Quit while idle/install | NOT RUN | The hidden-window route stopped at the publish blocker; shown idle preparation is not counted as hidden idle. |
+| 4: live Log, level filter, Copy | PASS | New lines appeared, warning/error filtering worked, Copy returned visible lines. |
+| 4: Open log file | PASS, app action | Invoked action and app reported success. It opens file manager; external Explorer/editor presentation was not independently asserted. |
+| 4: Log/Copy privacy | FAIL | Existing legacy lines remain unfiltered; G1. Newly emitted redaction passed the planted cases. |
+| 5: same-variant WoW-folder change | PASS | Confirmed lab relocation kept group; settings source choice appeared. |
+| 5: different-variant folder | PASS | Retail (`wow`) target refused from Forever (`wowf`) group; no cross-variant transfer observed. |
+| 5: provider relocation to same group | PASS | Confirmation accepted the relocated copy with the same group identity. |
+| 5: missing/other-group provider | PASS | Refused; active group/provider did not switch to the offered invalid target. |
+| 5: list/switch groups, confirmation, retirement | PASS | Listed two groups; guided identity/scope ticks and leave/switch confirmation; old peer retained retired history and explicitly warned that its settings master was absent. |
+| 5: scoped application roots | PASS | All 45 recorded launches had guarded lab install/state/provider/log roots. |
+| 5: prove every OS write remains inside lab | NOT RUN | No global filesystem/registry trace; native shell/picker side effects were not audited. |
+| 6: settings consent/master/intentional choice/restore | PASS | Fresh pair, completed-session sharing, competing peer push/master edit, peer choice and original restore converged. |
+| 6: G13/G16 byte convergence | PASS, focused sequence | Prompt peer-choice then original restore reached identical A/B bytes without cleanup choice and remained converged on later passes. |
+| 6: historical G16 paired headline/tray/hash corpus | NOT RUN | No claim to the historical repeated, subsecond native-status matrix or soak. |
+| 6: automatic settings after folder change + Keep | FAIL | Fresh independent reproduction; G2. |
+| 6: all six v0.3.3 code operations | PASS | Update/add/remove in both directions; independent content hashes and absence checks. |
+| 6: hidden-window private resident memory | PASS, sampled | Maximum observed 64.02 MiB; details below. Long-run growth/full A-29 workload NOT RUN. |
+| 7: owner-data access boundary | PASS, worker conduct | No owner state/log, real install, Dropbox, Demo or owner-running app was accessed. |
+| 7: owner's log audit | NOT RUN | Explicitly assigned to orchestrator; prohibited for this worker. |
+
+### Additional review-fix checks
+
+| Fix | Status | Observation |
+|---|---|---|
+| F-1: unchanged publisher repairs same-size corrupt object | PASS | Peer initially could not install; sole resumed publisher repaired it without new source publication; peer converged. |
+| F-2: folder-change hold, Keep recovery, second Share confirmation | PASS | No automatic new-folder broadcast before choice; Keep retained replaced bytes; Share required another confirmation. |
+| F-2: continued normal master sharing after Keep | FAIL | G2, separate from the three passing UI/safety subchecks. |
+| F-3: read-only settings/computer lookups during apply | PASS | Opened App settings, Settings sync and Computer & group during one owner-size apply; all 33 logical add-ons completed in that same pass. |
+| F-4/RR-3/FC-1: newly emitted log + diagnostics privacy | PASS | Tested configured roots, another absolute path, and spaced account/realm names; saved diagnostics contained none of the planted private strings. |
+| F-4/RR-3/FC-1: legacy Log/Copy privacy | FAIL | G1. Diagnostics export was clean; it omits the raw legacy tail rather than proving every old line was rewritten. |
+| F-5: game running in proposed new folder | PASS, simulated signal | Lab copy of Windows PING.EXE named `Wow.exe` was detected at target; folder change refused. No real game/add-on Lua was executed. |
+
+## Matched owner-size timing and bytes
+
+Only approved earlier-lab `R11-check\round2\A\_forever_\Interface\AddOns` data was
+copied; the real install was not read. Synthetic `wowf` identity metadata
+was supplied separately. v0.4.0 ran first, then v0.4.1, avoiding overlapping
+benchmark runs. Each had its own install, state, provider and empty peer.
+
+All values are the application's **whole-pass** `pass summary` milliseconds,
+not upload-only timers. One trial per phase; no newly invented speed gate.
+
+| Phase | v0.4.0 (ms) | v0.4.1 (ms) |
+|---|---:|---:|
+| First publish | 91,704 | 106,729 |
+| Requested no-change pass | 304 | 335 |
+| One small file addition in an existing add-on | 9,462 | 3,322 |
+| Small file additions in 40 existing folders | 8,925 | 3,351 |
+| Peer's first apply, whole pass | 380,714 | 439,031 |
+
+Initial setup inspection was separate: 262,242 ms versus 207,536 ms.
+Small-change passes improved substantially; first publish and first apply
+were slower in this single trial. The copied set has 119 folders but 33
+logical packages; folder counts must not be relabelled as package counts.
+
+Final source and peer, for **both versions**, independently matched:
+**36,195 files / 3,772,228,555 bytes**, no missing/extra/different files.
+Sorted relative-path/content SHA-256 tree digest:
+`62c51ad5cd773497583c3e0b2d416ba228a6618d3880a93aa6864f8f6d46b151`.
+The original sequential checker was stopped for runtime cost; the completed
+checker used eight bounded readers, rejected reparse links, hashed every
+file in all four trees and exited 0. This did not overlap timing collection.
+
+Raw: `bench040\timings.txt`, `bench041\timings.txt`, per-state app logs,
+`bench-shape.json`, `bench-reference-hashes.json`,
+`bench-independent-comparison.json`, `compare-benches*.py`.
+
+## Quit: valid results and procedural blockers
+
+Fixture: 40 synthetic logical add-ons, each with 160 unique 32 KiB binary
+files plus its TOC: 6,400 binary files, 200 MiB. No imported code executed.
+Native menu ownership and actual clicked item were checked before sending
+the physical Quit click; only the recorded candidate PID was observed.
+
+| Actual tray Quit | Idle | Publishing | Installing |
+|---|---:|---:|---:|
+| Window shown | 224 ms | 249 ms | 1,056 ms |
+| Window hidden | 244 ms | 256 ms | 1,297 ms |
+
+Exit times are from `quit-results.jsonl`; console reporting can add a few
+milliseconds. Every listed operation exited within two seconds, so no
+waiting-sheet timing is substituted or claimed.
+
+- Shown interrupted publish retained **264** objects; hidden retained
+  **143**. Restart rewrote **zero** already-present objects (mtime comparison).
+- Both interrupted publishes created **zero** new source state files and
+  changed **zero** old state records.
+- Both interrupted installs left **zero** partial live add-on folders.
+  Restart completed all 40; a separate checker verified all **6,400 binary
+  hashes per peer**, zero mismatches. Quit requested/safe-stop/ready lines
+  are present in the corresponding app logs.
+- Original synthetic WM_COMMAND/menu probe and unscrolled/clipped UIA
+  attempts were harness failures, not product failures. Corrected tray
+  runs are `quit2-tray-shown` and `quit2-tray-hidden`.
+- Shown-window idle Quit works after scrolling its actual button into view.
+  During the restarted publishing/applying passes, `App settings*` was
+  unavailable. The attempted foreground-guarded Ctrl+Q failed the guard;
+  **no keys were sent**, so no exit claim follows.
+- For hidden-window testing, the GUI saved `closing_quits=1`, but
+  `first_close_seen=0` remained. At startup, WM_CLOSE produced
+  `close requested` / `window hidden`, not Quit; the process stayed alive.
+  Source `app.rs::close_step` confirms setup-mode Close is Hide. This was
+  not a valid Quit delivery, so it is a procedural blocker, not a measured
+  two-second product failure. Remaining hidden cases were not run.
+
+Raw: `quit-results.jsonl`, `quit-resume.jsonl`, `quit2-*` logs,
+`quit3-window-hidden`, `shown-apply-attempt.json`,
+`independent-resume-hashes.json` in each completed tray run.
+
+## Settings, corruption and compatibility detail
+
+- **F-1:** preserved size and mtime while corrupting Alpha's object.
+  Expected content SHA-256
+  `883CD60D456F10CD9A2747AFEA3FEA4667B2D7284FFF118DB75DDAF029193EE7`;
+  corrupt SHA-256
+  `00E0689C73A0D95D7DBA1F28C955114C68EFF6C6A9323C5EBD0A214668A38DBC`.
+  Other publishers were paused or outside the group. New E had no live
+  Alpha until B resumed and repaired the object. B's newest source-state
+  file predated corruption (01:14:59Z versus approximately 01:16:54Z);
+  repair occurred approximately 01:17:15Z. The screenshot's Waiting text
+  is not misrepresented as an explicit hash-error message.
+- **Settings regression sequence:** synthetic matching account, consent,
+  R12A master, ordinary completed session, intentional dirty master versus
+  explicit peer push, choose peer, then promptly restore the original.
+  A/B ended at
+  `24A2F3CD023F69A66702ACE946DA693542FD8B6CF882931E3384F363EB1C0F01`
+  (`A-original`), with no additional cleanup choice. `settings2\g13-result.json`
+  and later passes preserve the focused result, not a historical soak.
+- **v0.3.3:** candidate A to release B update/add/remove, then B to A
+  update/add/remove all passed. `compat\results.jsonl` preserves UTC times,
+  independent TOC/main.lua hash checks and `absent/absent` removal results.
+- After group switch, the remaining peer explicitly said R12A was the
+  settings master but was no longer active, and that nothing was chosen
+  automatically. Retired history remained visible.
+
+## Hidden memory
+
+Native `GetProcessMemoryInfo` private-working-set counters sampled the
+owner-size candidate A logical computer after UI use, with zero visible
+owned windows. No app-owned child process was present at the final process
+snapshot. Other lab logical
+computers are not treated as helpers of this instance.
+
+| 60-second sample | Samples | Peak private resident | Peak private commit | Peak working set |
+|---|---:|---:|---:|---:|
+| External UIA clients still retained | 1,860 | 67,129,344 B / 64.02 MiB | 135,110,656 B | 111,067,136 B |
+| Separate pure sampler, controllers/UIA released | 1,879 | 65,843,200 B / 62.79 MiB | 133,824,512 B | 109,780,992 B |
+
+Both are below 100 MiB **private resident**, not an invented private-commit
+limit. GPU snapshot, separately: 0 dedicated / 21,065,728 B shared;
+this was not a GPU peak measurement. Sampling was approximately 25–33 ms,
+not a long soak. An earlier visible-window sample is excluded.
+
+Raw: `bench041\memory-A-client-present*`,
+`bench041\memory-A-client-free*`, `gpu-A-snapshot.json`, `memory.ps1`.
+The JSON empty-child array serialized as `[null]`; it means no child PID,
+not a hidden child.
+
+## Findings
+
+### G1 — minor: legacy Log and Copy expose paths and spaced identities
+
+Intent: PLAN goal 3, R-15/A-33; F-4/RR-3/FC-1.
+
+1. Before restart, place synthetic prior-run lines in the scoped log:
+   current lab WoW/provider roots, a quoted other absolute path with spaces,
+   and `WTF\Account\LAB ACCOUNT WITH SPACES\LAB REALM WITH SPACES\...`.
+   Also retain an actual v0.4.0 startup line containing its lab state path.
+2. Restart candidate, open Activity → Log → Copy.
+3. Inspect displayed/copied lines, then separately preview/save diagnostics.
+
+Expected: Log/Copy's advertised privacy contract hides paths and identities.
+Actual: old lines appear/copy verbatim; fresh startup lines correctly use
+`<path>`. Diagnostics are clean and omit the raw tail. Older files not being
+rewritten does not make the live Log/Copy contract pass.
+
+Raw: `small\legacy-after-restart-copy.txt`, app log,
+`diagnostics-export-verbatim.txt` (copy of the actual GUI-saved export).
+Screenshot: [legacy log](R12-check/legacy-log-privacy-restart.png).
+
+### G2 — major: Keep after master-folder change disables later automatic sharing
+
+Intent: R-07/R-08, A-11/A-12; coupled to F-2.
+
+1. On a fresh group (`source-recheck`), enable matching synthetic account
+   settings, make A master and share `A-baseline`; B receives it.
+2. Change A to same-variant A2 containing different saved settings.
+3. Choose **Use the group's settings**. A2 receives the group copy and the
+   36-byte `A2-baseline` is kept in recovery.
+4. Start a lab dummy game at A2, edit Alpha to
+   `new-folder-play-session`, finish the session, and observe further passes
+   with consent on, no global/add-on pause, no pin or pending source choice.
+
+Expected: subsequent completed master sessions share normally.
+Actual: A captured the new session but B stayed at `A-baseline`.
+Saved epoch has `epoch_clean:false`, `capture_seq:3`,
+`capture_kind:"session_end"`. No extra restore history is required to reproduce.
+
+At 01:26:19.640821Z:
+- A live hash: `3BB2A4E7678F9F0C462BC5CB42F5799A83DC2853A97ECAE93A2129085B92E94A`.
+- B live hash: `DF3747CE8F31DCFA2B093C2E9768CDADA4285F91D4F41DAC1AF0375645B522AB`.
+- Kept recovery: `6A5B8B1B14ECBBDB062742F51B59BF1994F936C45DAE992C85F8F76AF6A836A4`.
+
+Control: in `settings2`, explicit source Share plus its second confirmation
+restored normal later automatic session publication (`epoch_clean:true`).
+The failure also appeared in earlier `small`/`settings2` Keep scenarios.
+
+Raw: `source-recheck\after-keep-session.json`,
+`captured-settings-local.json`, `captured-settings-epoch.json`,
+`keep-recovery.json` and both app logs.
+[Source-choice screenshot](R12-check/settings-source-choice.png) establishes
+the choice UI; byte/epoch evidence, not that screenshot alone, proves failure.
+
+### G3 — minor: publish counts imply completion while totals keep growing
+
+Intent: PLAN goal 2, R-12/A-25.
+
+1. Start the candidate's owner-size first publish.
+2. Observe early and late active-publish headlines.
+3. Compare with the complete pass/object count.
+
+Expected: totals describe remaining planned work, or clearly indicate an
+unknown/incremental total.
+Actual: early **682 of 682 files, 14.8 of 14.8 MB**, later
+**33,204 of 33,204 files, 2.9 of 2.9 GB**, while substantial work remained
+(complete publication: 35,743 objects). Both numerators and denominators
+grow together, implying completion by arithmetic. The busy name/button and
+indeterminate activity bar are correct; no literal 100% bar is claimed.
+
+Screenshots: [early publish](R12-check/candidate-first-publish.png),
+[late publish](R12-check/candidate-publish-late.png),
+[apply during lookup](R12-check/apply-settings-lookup.png).
+
+## Boundaries, retained evidence and handoff
+
+- Every recorded launch used `--dev --install --state --provider` inside
+  `D:\WoWSyncLab\R12-check`, and `WOWSYNC_LOG` there. The launcher also
+  redirected USERPROFILE/HOME/LOCALAPPDATA/APPDATA to a lab profile.
+  Native folder picker was usable through its owned Win32 Folder edit and
+  confirmation controls; no picker blocker is claimed.
+- No real settings/provider files were imported. Add-on copies stayed
+  read-only with respect to the earlier lab. Add-on Lua, SavedVariables
+  and legacy CMD metadata were never executed.
+- Cleanup revalidated **PID, creation time, then EXE path**. All recorded
+  apps are gone; recorded synthetic games were already stopped. Only
+  task-owned PIDs were stopped. Completed benchmark apps were stopped
+  after timing/memory collection, before final byte comparison.
+- Raw evidence remains local at `D:\WoWSyncLab\R12-check`.
+  `raw-manifest.json` seals **600** scripts/logs/JSON/CSV/screenshots/state
+  evidence files, excluding mutable OS profile caches and payload trees.
+  Manifest SHA-256:
+  `2b375fe9fcf730292f6935aa09446351dc739039596c94ca999f3d7e7d315006`.
+  Payload-byte checks have their separate complete hash ledgers.
+- Only this Markdown and six small, owned-window/lab-only screenshots are
+  committed. [Retired-master warning](R12-check/retired-master-settings-peer.png)
+  records the retirement result.
+- Main checkout status was checked and clean; this worker made no changes
+  in `D:\GitHub\wow-sync`.
+- Evidence-document validation: all nine relative links resolved and
+  staged `git diff --check` passed. This is not a substitute for app tests.
+- NOT RUN: local offline/native Cargo tiers, macOS/ARM/stable-OS matrix,
+  real Dropbox/cross-platform transfer, owner log audit, global OS-write
+  tracing, full historical G16/status permutations and long-run memory soak.
+  Other workers' test claims do not replace these dispatch observations.
+- Next: fix G2 and the G1/G3 privacy/status contracts; independently
+  reverify a new dispatch artifact and finish the valid window-Quit matrix.
+  No numeric remaining-credit claim is invented; D-34 specifies no AIU
+  ceiling, and no nested worker budget was created.
