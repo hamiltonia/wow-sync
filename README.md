@@ -52,8 +52,15 @@ Run-011 (D-33) published the `v0.4.0`
 settings master, plain-language statuses, pause, and recovery from the
 GUI. Its decisions await owner review in
 [DECISIONS-FOR-REVIEW.md](docs/runs/run-011/DECISIONS-FOR-REVIEW.md). Report:
-[docs/runs/run-011/REPORT.md](docs/runs/run-011/REPORT.md). The latest release
-is `v0.4.0`.
+[docs/runs/run-011/REPORT.md](docs/runs/run-011/REPORT.md).
+Run-012 (D-34) published the `v0.4.1`
+[pre-release](https://github.com/hamiltonia/wow-sync/releases/tag/v0.4.1)
+([notes](docs/release/v0.4.1.md)). It speeds up small publishes, shows
+what a pass is doing, adds a live Log tab, a Computer and group panel to change
+folders or groups after setup, and a prompt, visible Quit. Decisions:
+[DECISIONS-FOR-REVIEW.md](docs/runs/run-012/DECISIONS-FOR-REVIEW.md). Report:
+[docs/runs/run-012/REPORT.md](docs/runs/run-012/REPORT.md). The latest release
+is `v0.4.1`.
 Repository layout: [docs/REPO-MAP.md](docs/REPO-MAP.md).
 
 This repository (`hamiltonia/wow-sync`) is the permanent project home. It is not

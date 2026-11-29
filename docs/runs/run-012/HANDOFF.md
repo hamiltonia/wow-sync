@@ -1,16 +1,11 @@
 # Run 012 handoff
 
-State: **implementation started** (D-34). Checkout `D:\GitHub\wow-sync`,
-branch `main`. Plan: [PLAN.md](PLAN.md). Packets: [packets/](packets/).
+State: **closed**. Run 012 is closed and `v0.4.1` is published as a pre-release. Checkout `D:\GitHub\wow-sync`,
+branch `main`. Report: [REPORT.md](REPORT.md).
 
-- **Workers:**
-  - R12-runtime and R12-app are running in
-    `D:\GitHub\wow-sync.worktrees\R12-*`, on `run012/*` branches.
-  - R12-review and R12-check start after the merges.
-- **Decisions:** [DECISIONS-FOR-REVIEW.md](DECISIONS-FOR-REVIEW.md).
-  **Usage:** [USAGE.md](USAGE.md).
-- **Next:**
-  1. Merge the R12-runtime interface commit, then tell R12-app.
-  2. Merge both workers.
-  3. Review, dispatch build, and check.
-  4. Tag `v0.4.1`.
+- **Decisions:** [DECISIONS-FOR-REVIEW.md](DECISIONS-FOR-REVIEW.md) has
+  OD-01 to OD-25, which are waiting for owner review.
+- **Usage:** [USAGE.md](USAGE.md).
+- **Next:** none is approved. The proposed next run is a Dropbox storage
+  redesign: fewer, compressed archives per add-on version, batched cleanup,
+  and migration of existing groups. It needs owner approval.
