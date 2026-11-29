@@ -487,3 +487,227 @@ performed by this worker in round 2.
 
 Appendix validation: all 15 relative evidence links resolved and
 `git diff --check` passed.
+
+## Round 3 — ec61564 release-dispatch artifact
+
+**G4 is closed on this artifact. All mandatory round-three checks below
+pass within their stated scope. Hidden-window busy Quit remains NOT RUN;
+this is not approval of the complete historical Quit matrix or release.**
+No new G5+ product finding is asserted.
+
+### Artifact and scope
+
+- Same assigned checkout and branch, fast-forwarded to
+  `ec61564e29730d0801fc870efab748f4ecb6d92c`.
+- Dispatch [46227079375](https://github.com/hamiltonia/wow-sync/actions/runs/46227079375):
+  GitHub MCP independently returned `release`, `workflow_dispatch`,
+  `completed/success`, and that exact HEAD.
+- ZIP `artifact3\wow-sync-0.4.1-windows-x64\wow-sync-0.4.1-windows-x64.zip`
+  was hashed as the **first round-three action**, before extraction/launch:
+  `E6FE8B86A22D72BC7B664D0EC468A11AF540DBB3B31F9688B514D71DDD9301DD`.
+  Extracted `candidate3\wow-sync.exe` SHA-256:
+  `25755D35A73C610F3A081EE66CD4041E95C5B12A7F06030EF4B13E512372EDA0`.
+- The baseline release ZIP still hashes to
+  `55681EBE4E086F8A9FF4F67746B9B2C8C14C0087E79BA0C785CC12D1AE591FEE`.
+  No locally built application was used.
+- Same Windows host, approved synthetic/lab-copied data, and guarded
+  install/state/provider/log/profile roots under `D:\WoWSyncLab\R12-check`.
+  Settings pairs used fresh `round3-source` and `round3-source-running`
+  groups. Every candidate/baseline launch included all required lab flags.
+  The owner log audit remains orchestrator-only.
+- The timing pair finished before 05:52 UTC. Later optional/memory work
+  occurred after an uncharacterized wall-clock gap, around 20:00 UTC.
+  That gap is **not** measured soak evidence or an application timing.
+
+### Round-three status table
+
+| Requested check | Status | Observation |
+|---|---|---|
+| G4 immediate Keep → play → session end | PASS | B received the exact new session; no settling delay after adopted bytes. |
+| G4 Keep while A2's dummy game already runs | PASS | No live overwrite/publication while running; group applied after exit, in-between bytes retained, next session reached B. |
+| Pending source choice still pauses settings | PASS | Both fresh pairs held the shared baseline; the second included a completed, edited pending-choice game session. |
+| Unshared master's headline | PASS | 16/16 native samples said `Settings changed here — not shared yet`; zero said up to date. |
+| G1 legacy Log and Copy | PASS | Planted roots, quoted absolute path and spaced account/realm/character names absent from both outputs. |
+| G3 owner-size fixed totals | PASS, sampled | 87 publishing samples, exactly one total, 35,746; zero equal done/total samples before completion. |
+| Visible sidebar Quit during publish | PASS | Actual visible sidebar button, 116 ms; restart retained uploaded objects and completed. |
+| F-1 unchanged-publication corruption repair | PASS | Same size/mtime corruption rejected, repaired, peer converged; publisher source records unchanged. |
+| One small-change publication timing | PASS | Native whole-pass timing 3,201 ms for one 29-byte inert file addition. |
+| Hidden memory ≤ 100 MiB | PASS, sampled | Supported hidden-start fallback: peak private resident 52.25 MiB, 1,872 samples, no visible-window samples. |
+| One v0.3.3 code operation each direction | PASS | Unambiguous 1.1 then 1.2 updates; TOC and main-file hashes matched. |
+| Optional additional matched first publish/apply pair | PASS | Both released EXEs measured; complete initial peer trees independently hashed equal. |
+| Optional hidden-window busy Quit | NOT RUN | Visibility/first-close preparation failed before the actual hidden Quit; no exit/resume pass claimed. |
+| Extra visible install Quit/restart | PASS | Sidebar Quit 162 ms; zero partial live folders; 40 folders resumed, all 6,400 binary hashes matched. |
+
+### G4 — major, closed
+
+**Immediate case, same reproduction as round two.** Establish A's shared
+baseline and B's matching copy; move master A to A2; choose Keep. Observe
+A2's live Alpha bytes equal the group's baseline, then start the dummy
+game immediately, edit Alpha five seconds later, wait five seconds and
+stop only the owned dummy PID. No added idle pass/settling delay:
+adopted bytes observed at `05:36:54.0226661Z`, game started at
+`05:36:54.1760386Z` (about 153 ms later).
+
+Expected: that session is automatically shared. Actual: A2 and B both
+became
+`3BB2A4E7678F9F0C462BC5CB42F5799A83DC2853A97ECAE93A2129085B92E94A`,
+the exact value that failed to reach B in round two.
+Raw: `round3-source\immediate-result.json`, app logs and action ledger.
+
+**Running-at-Keep variant.** On a second fresh pair, first prove a session
+edited during the pending choice stays local. Start the A2 dummy again,
+wait five seconds, choose Keep while it is alive, then edit Alpha and
+wait five seconds. `running-hold.json` recorded game alive, live edit
+held and peer unchanged. After stopping it, A2 adopted the group baseline
+and B remained unchanged. The next ordinary session reached both with
+SHA-256
+`BB8CA8EEF3E8ABA60A4E5C0ED784417E2E170859FB3468AE19BCD6EBAB2FF6C4`.
+
+The in-between **51-byte** edit was independently found at the indexed
+local recovery payload
+`A2\_forever_\.wowsync\settings-recovery\6800066dcf99835668e06e8386fc01ba\0`,
+SHA-256
+`BD74018028FED45C7DD00686179C98FB888C734DFC43049344E7AD12DE2D3AD6`.
+The GUI offered the 51-byte copy “replaced by the settings master”.
+Choosing that recovery entry and its **Restore** confirmation restored
+those exact bytes at A2 and B; no terminal performed the restore.
+Raw: `running-hold.json`, `running-adoption.json`, `between-recovery.json`,
+`next-session-result.json`, `gui-recovery-result.json` and recovery UI dumps
+under `round3-source-running`.
+
+Harness qualifications, not product failures: the original next-session
+poll hit a temporarily unavailable B file while B's apply was occurring.
+The logged B apply and later stable full hashes establish receipt; the
+first-case results were not overwritten. The initial recovery search
+incorrectly looked for `Alpha.lua`; recovery files are indexed payloads
+such as `0`. The corrected byte hash and actual GUI restore, not that
+empty search result, establish preservation/recoverability.
+
+![Recovered in-between settings through the GUI](R12-check/round3-running-recovery.png)
+
+### Unshared master status, G1 and G3
+
+- To create a genuine unshared master, pause B, edit its settings, use
+  A's **Change master… → Use R12B as the settings master**, then resume B.
+  B was no longer paused; its local differing initialization remained
+  unshared. All 16 native headline samples contained the required phrase,
+  none the up-to-date phrase. Raw: `round3-source\unshared-headlines.json`,
+  `unshared-headline-result.json` and `unshared-master-ui.txt`.
+- G1: fresh seeded legacy file, Activity → Log → Copy. Copied text length
+  2,570; zero planted-literal leaks in native Log or Copy. Legacy entries
+  remained visible as `<wow>`, `<provider>`, `"<path>"` and
+  `WTF\Account\<account>\<realm>\<character>\...`.
+  Raw: `round3-legacy\privacy-result.json`, native dump and copied log.
+  This is not another diagnostics-export test.
+- G3: early native headline read **“Publishing ArkInventory: 1 of 35,746
+  files checked, 3 KB of 3.5 GB”**. All 87 publishing observations had the
+  same total; no observed premature `N of N`. Counts are the runtime's
+  planned de-duplicated file/tree objects, not the physical file count.
+  Sampling does not claim every intervening rendered frame.
+  Raw: `round3-owner\publish-observations.json`, `progress-result.json`.
+
+![Unshared master headline](R12-check/round3-unshared-master.png)
+![Legacy Log redaction](R12-check/round3-legacy-log.png)
+![Early planned publication total](R12-check/round3-publish-early.png)
+
+### Quit and focused regressions
+
+The initialized `round3-window` pair was paused before adding the
+40-package/200-MiB synthetic fixture. Publish Quit used the runtime
+**started publishing changes** marker, not deferred phase-summary text.
+The button was visible, inside the owned window, and in its sidebar.
+
+| Actual visible action | Exit ms | Restart evidence |
+|---|---:|---|
+| A publishing, sidebar Quit | 116 | 171 retained objects; 0 rewrites; 0 new/changed source records at interruption. |
+| B installing, sidebar Quit | 162 | 0 partial live folders; 40 complete folders after restart; 6,400 binary SHA-256 matches. |
+| A/B idle after restart | 59 / 73 | Actual visible sidebar/setup Quit buttons exited. |
+
+Raw: `round3-quit-results.jsonl`, `round3-window\publish-resume.json`,
+`apply-resume.json`, `independent-resume-hashes.json` and app logs.
+
+Hidden-busy attempts are deliberately not passes: the first coarse guard
+matched a preceding no-change summary; subsequent first-close/Hide
+preparation did not expose the needed actionable control/finite UIA
+bounds. Neither attempt delivered the intended second, hidden WM_CLOSE.
+No hidden-busy waiting-sheet or clean-resume claim follows from them.
+
+![Visible publishing sidebar Quit](R12-check/round3-window-publish.png)
+![Visible installing sidebar Quit](R12-check/round3-window-install.png)
+
+- **F-1:** A/B paused, flip the first byte of Alpha's existing provider
+  object while preserving length and exact mtime. New C rejected it and
+  had no live Alpha. Resume only A: object repaired to
+  `883CD60D456F10CD9A2747AFEA3FEA4667B2D7284FFF118DB75DDAF029193EE7`,
+  C converged, publisher's immutable source records **3 → 3, 0 changed**.
+  Raw: `round3-source\repair-result.json`.
+- **v0.3.3:** candidate A2 version 1.1 reached the released old D; old D
+  version 1.2 reached candidate A2. Both main and TOC hashes matched.
+  Raw: `round3-source\compat-results.jsonl`. This is two operations, not
+  a repeat of the complete six-operation matrix.
+- **Memory:** GUI-hide preparation failed before sampling. The supported
+  fallback stopped only the owned A PID and relaunched this same release,
+  existing owner-size state/install/provider, with **`--start-hidden`**.
+  After five seconds, 1,872 native EX2 samples over 60.293 s recorded
+  **54,784,000 B = 52.25 MiB peak private working set**, zero visible
+  samples. Private commit was 82,186,240 B, working set 93,097,984 B
+  (different metrics, not the private-resident limit). Final child
+  enumeration was empty; other lab computers are not application helpers.
+  This is a hidden-start sample, **not** a post-GUI-use peak, continuous
+  descendant trace or long soak. Raw: `round3-owner\memory-A.csv` and
+  `memory-A-summary.json`.
+
+### Additional matched timing pair
+
+Fresh providers/members and empty initial peer destinations; same initial
+source `round2-owner\A` in both sequential released-EXE runs. Only its
+same-root hash cache was seeded into the new A states; membership and
+provider-verification caches were not reused. Source inspection was warm
+(both first passes logged 144,784 cached file uses, zero reads).
+These are native **whole-pass** timings, excluding onboarding inspection,
+not cold-start timings or a statistical performance conclusion.
+
+| Whole-pass phase | v0.4.0 ms | ec61564 v0.4.1 ms |
+|---|---:|---:|
+| First publish | 96,861 | 89,521 |
+| Peer first apply | 423,385 | 430,413 |
+| Later single 29-byte inert file addition | NOT RUN | 3,201 |
+
+No-change and forty-small-change comparisons were not repeated in this
+round; their earlier measurements retain their original artifact scope.
+The small addition deliberately left the add-on version unchanged.
+ArkInventory subsequently required an addon-level “can't tell which copy
+is newer” choice at A; no automatic small-change peer apply is claimed.
+
+Eight bounded independent readers hashed **all 36,196 files** in each
+initial source/peer tree, **3,772,228,582 bytes**, zero mismatches in either
+peer. Only the explicitly later 29-byte marker was excluded from that
+initial-tree comparison. Its presence only in the source is separately
+recorded, not silently treated as convergence. Initial-tree ledger digest:
+`b98e9370cde09c7e7e04601b838f0c8cf6dd24c77c47f611ee1c52fa4d22ed18`.
+Raw: `round3-independent-peer-hashes.json`, `round3-file-hash-ledger.json`,
+`round3-timings.jsonl` and native app logs.
+
+### Round-three handoff
+
+G4's immediate and running-at-Keep orderings now pass, with recoverability
+and subsequent sharing observed. G1/G3 spot checks and the unshared-master
+headline pass. No new product blocker was established by this worker.
+The optional hidden-busy window matrix is still unverified.
+
+Cleanup audited **77 cumulative recorded launches**, zero lab-root flag
+violations and zero remaining recorded apps. Only identity-revalidated
+owned PIDs were stopped; games had already ended. Main remained clean;
+only this evidence appendix and six lab-only PNGs changed in the assigned
+worktree. No Cargo/local-build tiers, owner log audit, full historical
+matrix, real Dropbox or global filesystem/registry trace were performed.
+
+Local `round3-raw-manifest.json` seals **1,163** evidence files, SHA-256:
+`dbc4f197bdd6b7326adbc931a9bbd7a66d69544843ace7e371f624a1a26ba66a`.
+Historical seals were not overwritten. Payload trees and mutable OS
+profile caches remain excluded; independent payload ledgers cover the
+reported byte checks.
+
+Appendix validation: all 21 relative evidence links resolved and
+`git diff --check` passed; staged output was limited to this appendix and
+the six round-three screenshots.
