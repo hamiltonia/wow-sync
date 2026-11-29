@@ -2159,6 +2159,7 @@ tests = [
     "diag_log::tests::paths_with_spaces_are_hidden_to_their_end",
     "diag_log::tests::a_folder_chosen_after_start_is_hidden_at_once",
     "diag_log::tests::account_realm_and_character_folders_never_reach_the_log",
+    "diag_log::tests::spaced_account_and_realm_folder_names_are_hidden_whole",
 ]
 
 # <<< section: R12-app

@@ -105,8 +105,9 @@ fn replace_root(msg: &[char], root: &[char], label: &str) -> Vec<char> {
     out
 }
 
-fn ends_segment(c: char) -> bool {
-    is_sep(c) || c.is_whitespace() || "\"'),;".contains(c)
+fn ends_segment(c: char, label: &str) -> bool {
+    // Account and realm folders may contain spaces; a character folder cannot.
+    is_sep(c) || "\"'),;".contains(c) || (label == "<character>" && c.is_whitespace())
 }
 
 /// Account, realm and character folders under `WTF\Account\` are shown as placeholders, so an
@@ -133,7 +134,7 @@ pub fn hide_wtf_names(msg: &str) -> String {
         i += key.len();
         for label in ["<account>", "<realm>", "<character>"] {
             let start = i;
-            while i < c.len() && !ends_segment(c[i]) {
+            while i < c.len() && !ends_segment(c[i], label) {
                 i += 1;
             }
             let seg: String = c[start..i].iter().collect();
@@ -525,6 +526,23 @@ mod tests {
         );
         assert!(l.contains("<account>/SavedVariables"), "{l}");
         assert_eq!(hide_wtf_names("an Account of WTF"), "an Account of WTF");
+    }
+
+    #[test]
+    fn spaced_account_and_realm_folder_names_are_hidden_whole() {
+        for (sep, msg) in [
+            ('\\', "locked <wow>\\_retail_\\WTF\\Account\\Zed Quux\\Argent Dawn\\Thrall\\SavedVariables\\a.lua is bad"),
+            ('/', "locked <wow>/_retail_/WTF/Account/Zed Quux/Argent Dawn/Thrall/SavedVariables/a.lua is bad"),
+        ] {
+            let l = format_line(0, 1, Level::Warn, msg, None);
+            for leak in ["Zed", "Quux", "Argent", "Dawn", "Thrall"] {
+                assert!(!l.contains(leak), "{leak} in {l}");
+            }
+            let want = format!(
+                "WTF{sep}Account{sep}<account>{sep}<realm>{sep}<character>{sep}SavedVariables{sep}a.lua is bad"
+            );
+            assert!(l.contains(&want), "{l}");
+        }
     }
 
     #[test]
