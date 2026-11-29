@@ -3938,7 +3938,6 @@ impl SliceService {
                     .chain(rec.ops.iter().map(|(_, k, _)| k.clone()))
                     .collect();
                 let publishing = crate::tracking::PublishProgress::new(&self.progress, pass_id);
-                fx.inner_mut().set_publishing(publishing.clone());
                 let verified_file = self.cfg.state_dir.join("provider-verified.txt");
                 if !self.verified_loaded {
                     wow_sync_adapters::provider::load_verified(provider.path(), &verified_file);
@@ -3952,6 +3951,8 @@ impl SliceService {
                     &mut fx,
                     &mut report,
                 );
+                // Repair checks are not part of the pass's planned total, so they are not counted.
+                fx.inner_mut().set_publishing(publishing.clone());
                 Self::publish_step(
                     &self.cfg,
                     &self.state,
@@ -4224,10 +4225,14 @@ impl SliceService {
                     .map(|r| r.package.clone()),
             );
         }
+        // Before this computer's first publication nothing is damaged: the publication itself
+        // uploads what is missing, with progress, so the re-check leaves missing objects alone.
+        let first_publication = w.own_latest.is_none();
         let mut fixed = 0u32;
         let mut fix = |o: &wow_sync_core::plan::ObjectRef, fx: &mut E| -> bool {
             match fx.check_published(o) {
                 Ok(ObjectCheck::VerifiedOk) => {}
+                Ok(ObjectCheck::Missing) if first_publication => {}
                 Ok(_) => fixed += u32::from(fx.put_object(o).is_ok()),
                 Err(e) if e.kind == wow_sync_core::exec::EffectErrorKind::Yielded => return false,
                 Err(_) => {}
@@ -4390,18 +4395,9 @@ impl SliceService {
             }
         };
         // The sequence number is persisted before anything is published so it is never reused.
-        track
-            .0
-            .set_total(wow_sync_core::plan::count_publish_objects(&publishable));
-        track.0.set_bytes_total(
-            publishable
-                .folders
-                .iter()
-                .filter(|f| f.transfer_eligible())
-                .flat_map(|f| f.file_entries.iter())
-                .map(|e| e.size)
-                .sum(),
-        );
+        let (planned_objects, planned_bytes) = wow_sync_core::plan::publish_totals(&publishable);
+        track.0.set_total(planned_objects);
+        track.0.set_bytes_total(planned_bytes);
         let mut le = w.enrollment.clone();
         le.next_seq = seq + 1;
         if state.write_atomic("enrollment.json", &encode(&le)).is_err() {

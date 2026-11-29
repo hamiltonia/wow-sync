@@ -2078,6 +2078,9 @@ tests = [
     "e2e::tests::review_fixes::a_peer_that_cannot_verify_an_object_gets_it_repaired_by_the_publisher",
     "e2e::tests::review_fixes::a_future_stamp_in_the_remembered_checks_is_not_believed",
     "e2e::tests::review_fixes::an_unreadable_settings_source_file_keeps_the_hold",
+    "e2e::tests::review_fixes::after_keeping_the_groups_settings_the_masters_next_session_is_shared",
+    "e2e::tests::review_fixes::a_non_master_that_moved_folders_is_not_asked_and_shares_nothing",
+    "e2e::tests::review_fixes::publish_progress_totals_are_the_planned_totals_and_never_grow",
 ]
 # <<< section: R12-runtime
 

@@ -1425,6 +1425,12 @@ pub(crate) fn settings_cycle(plane: &mut Plane, a: &StepArgs, next_seq: &mut u64
         }
         match case {
             Case::InSync { basis } => {
+                // The authority's live file equals the shared state: nothing unshared exists in
+                // this epoch, so it is clean (after "keep the group's settings" this is what
+                // returns the master to normal sharing).
+                if is_authority {
+                    eps[ei].epoch_clean = true;
+                }
                 local.units[li].basis = basis;
                 local.units[li].last_applied = live;
             }
