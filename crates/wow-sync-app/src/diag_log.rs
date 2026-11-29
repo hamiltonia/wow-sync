@@ -311,6 +311,23 @@ pub fn format_line(unix: u64, pid: u32, level: Level, msg: &str, profile: Option
     )
 }
 
+/// Redacts a line that is about to be shown or copied. The Log tab reads old lines too (from
+/// before redaction existed, or written by an earlier version), so every line passes here
+/// whatever its age.
+pub fn redact_for_display(line: &str) -> String {
+    match SINK.get() {
+        Some(m) => {
+            let s = lock(m);
+            redact_line(line, &s.roots, s.profile.as_deref())
+        }
+        None => redact_line(line, &[], std::env::var("USERPROFILE").ok().as_deref()),
+    }
+}
+
+pub fn redact_line(line: &str, roots: &[(String, &'static str)], profile: Option<&str>) -> String {
+    redact_all(&hide_roots(line, roots), profile)
+}
+
 /// The profile becomes `~`; any other absolute path becomes `<path>`.
 fn redact_all(msg: &str, profile: Option<&str>) -> String {
     hide_other_paths(&hide_wtf_names(&redact(msg, profile)))

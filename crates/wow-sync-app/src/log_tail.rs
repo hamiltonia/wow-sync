@@ -3,7 +3,8 @@
 //! The file is the single source (it honours `WOWSYNC_LOG` because `diag_log::log_path` does),
 //! so the tab shows exactly what "Open log file" opens. Only bytes appended since the last
 //! poll are read, never the whole file, and at most `MAX_LINES` lines are kept in memory.
-//! Lines are already privacy-filtered by the logger; nothing is added here.
+//! Lines are privacy-filtered as they are written and again as they are read here, because the
+//! file can hold older lines from before the filter or from an earlier version.
 
 use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
@@ -34,10 +35,16 @@ pub struct LogTail {
     lines: VecDeque<String>,
     /// Counts lines ever added, so the view can tell when there is something new.
     pub added: u64,
+    /// Applied to every line as it is read, so old unredacted lines are never shown or copied.
+    redact: Box<dyn Fn(&str) -> String>,
 }
 
 impl LogTail {
     pub fn new(path: PathBuf) -> Self {
+        Self::with_redactor(path, Box::new(crate::diag_log::redact_for_display))
+    }
+
+    pub fn with_redactor(path: PathBuf, redact: Box<dyn Fn(&str) -> String>) -> Self {
         Self {
             path,
             offset: 0,
@@ -46,6 +53,7 @@ impl LogTail {
             head: Vec::new(),
             lines: VecDeque::new(),
             added: 0,
+            redact,
         }
     }
 
@@ -151,6 +159,7 @@ impl LogTail {
         if line.is_empty() {
             return;
         }
+        line = (self.redact)(&line);
         if line.chars().count() > MAX_LINE {
             line = line.chars().take(MAX_LINE).collect::<String>() + "…";
         }
@@ -200,6 +209,57 @@ mod tests {
             .open(p)
             .unwrap();
         f.write_all(s.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn legacy_lines_are_redacted_when_shown_and_copied() {
+        let p = lab("legacy");
+        append(
+            &p,
+            "2026-01-01T00:00:00Z pid=1 INFO inspect D:\\Games\\World of Warcraft\\_retail_ ok\n\
+             2026-01-01T00:00:01Z pid=1 WARN provider E:\\Drop Box\\Sync Folder\\groups gone\n\
+             2026-01-01T00:00:02Z pid=1 WARN could not read \"Z:\\Old Stuff\\My Files\\x.lua\" now\n\
+             2026-01-01T00:00:03Z pid=1 ERROR failed: <wow>\\_retail_\\WTF\\Account\\Zed Quux\\Argent Dawn\\Thrall\\SavedVariables\\a.lua\n\
+             2026-01-01T00:00:04Z pid=1 INFO plain line\n",
+        );
+        let roots = vec![
+            ("D:\\Games\\World of Warcraft".to_string(), "<wow>"),
+            ("E:\\Drop Box\\Sync Folder".to_string(), "<provider>"),
+        ];
+        let mut t = LogTail::with_redactor(
+            p,
+            Box::new(move |l| crate::diag_log::redact_line(l, &roots, None)),
+        );
+        assert!(t.poll());
+        for text in [
+            t.visible(LogFilter::All).join("\n"),
+            t.copy_text(LogFilter::All),
+            t.copy_text(LogFilter::WarningsAndErrors),
+        ] {
+            for leak in [
+                "Games",
+                "World of Warcraft",
+                "Drop Box",
+                "Sync Folder",
+                "Old Stuff",
+                "My Files",
+                "Zed",
+                "Quux",
+                "Argent",
+                "Dawn",
+                "Thrall",
+                "D:\\",
+                "E:\\",
+                "Z:\\",
+            ] {
+                assert!(!text.contains(leak), "{leak} in {text}");
+            }
+        }
+        let all = t.copy_text(LogFilter::All);
+        assert!(all.contains("<wow>\\_retail_ ok"), "{all}");
+        assert!(all.contains("<provider>\\groups gone"), "{all}");
+        assert!(all.contains("INFO plain line"));
+        assert_eq!(t.visible(LogFilter::WarningsAndErrors).len(), 3);
     }
 
     #[test]
