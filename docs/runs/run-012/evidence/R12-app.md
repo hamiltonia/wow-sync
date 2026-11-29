@@ -53,6 +53,14 @@ Explained, not a bug: the runtime's `PublishProgress` counts files for the whole
 sent now. The text now says "in this pass" when a name is shown ("Publishing BigFive: 27 of 1,867 files in this
 pass"). Test: `progress_ui` publishing-with-name test.
 
+## Round 7 (FC-1)
+
+- Account and realm folders under `WTF\Account\` are redacted per path component (end at a separator, quote or
+  bracket, not whitespace); only a character folder, which has no spaces, also ends at whitespace.
+  Test `spaced_account_and_realm_folder_names_are_hidden_whole` (both slash styles). Mutation (whitespace ends every
+  segment) fails it; reverted.
+- Known limits added to the release notes (first-sync recheck, bare names, missing choice file).
+
 ## Round 6 (RR-3, rest of F-4)
 
 - Chosen roots are matched by prefix, ignoring case and slash style (mixed styles too), spaces included, and only
