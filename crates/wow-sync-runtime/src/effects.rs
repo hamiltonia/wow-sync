@@ -497,11 +497,12 @@ impl PublishEffects for RealEffects<'_> {
     fn check_published(&mut self, obj: &ObjectRef) -> Result<ObjectCheck, EffectError> {
         self.check_yield()?;
         if let Some(p) = &self.publishing {
-            let folder = match &obj.source {
-                ObjectSource::Folder { folder, .. } => Some(folder.as_str()),
-                ObjectSource::Bytes(_) => None,
+            // Tree records are not file content: the planned byte total counts files only.
+            let (folder, bytes) = match &obj.source {
+                ObjectSource::Folder { folder, .. } => (Some(folder.as_str()), obj.size),
+                ObjectSource::Bytes(_) => (None, 0),
             };
-            p.step_for(folder, obj.size);
+            p.step_for(folder, bytes);
         }
         self.just_hashed = None;
         Ok(

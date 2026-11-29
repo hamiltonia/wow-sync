@@ -9503,6 +9503,76 @@ mod tests {
         }
 
         #[test]
+        fn publish_progress_totals_are_the_planned_totals_and_never_grow() {
+            let lab = Lab::new();
+            let mut a = lab.pc("a");
+            for n in ["Alpha", "Beta", "Gamma"] {
+                a.addon(n, &format!("{n}-v1"));
+            }
+            a.create();
+            a.svc
+                .progress_hub()
+                .set_min_interval(std::time::Duration::ZERO);
+            let rx = a.svc.progress_hub().subscribe();
+            synced(&mut a);
+            let totals: Vec<(u64, u64, u64)> = rx
+                .try_iter()
+                .filter(|e| e.phase == Phase::Publishing && e.items_total > 0)
+                .map(|e| (e.items_done, e.items_total, e.bytes_total))
+                .collect();
+            assert!(!totals.is_empty());
+            let planned = totals[0];
+            for (done, total, bytes) in &totals {
+                assert_eq!((*total, *bytes), (planned.1, planned.2), "totals are fixed");
+                assert!(done <= total, "{done} of {total}");
+            }
+            assert!(planned.1 >= 6, "three files and three tree records");
+        }
+
+        #[test]
+        fn after_keeping_the_groups_settings_the_masters_next_session_is_shared() {
+            let (_lab, mut a, mut b) = master_moved();
+            a.svc
+                .resolve_settings_source(SettingsSourceChoice::KeepGroupSettings)
+                .unwrap();
+            synced(&mut a);
+            synced(&mut b);
+            synced(&mut a);
+            write_wtf(&a, "Alpha", "AlphaDB = { v = 3 }\n");
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&b, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 3 }\n"),
+                "a normal master again"
+            );
+        }
+
+        #[test]
+        fn a_non_master_that_moved_folders_is_not_asked_and_shares_nothing() {
+            let lab = Lab::new();
+            let (mut a, mut b, _g) = settings_pair(&lab, true, Some(1 << 20));
+            write_wtf(&a, "Alpha", "AlphaDB = { v = 1 }\n");
+            synced(&mut a);
+            synced(&mut b);
+            let moved = moved_pc(&lab);
+            b.cfg = b.svc.change_wow_folder(&change_to(&moved)).unwrap();
+            b.restart();
+            b.install = moved.install;
+            assert!(
+                b.svc.settings_source_pending().is_none(),
+                "only the master is asked"
+            );
+            synced(&mut b);
+            synced(&mut a);
+            synced(&mut b);
+            assert_eq!(
+                read_wtf(&a, "Alpha").as_deref(),
+                Some("AlphaDB = { v = 1 }\n"),
+                "the moved folder's settings did not reach the group"
+            );
+        }
+        #[test]
         fn pushing_this_folder_is_an_explicit_choice_that_reaches_the_group() {
             let (_lab, mut a, mut b) = master_moved();
             a.svc

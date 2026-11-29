@@ -149,15 +149,24 @@ pub fn publish_objects_where<'a>(
 
 /// How many objects `publish_objects` yields, without keeping any of them.
 pub fn count_publish_objects(inv: &Inventory) -> u64 {
+    publish_totals(inv).0
+}
+
+/// The objects and the content bytes (tree records not counted) `publish_objects` yields; the
+/// planned total of a pass, known before anything is checked or uploaded.
+pub fn publish_totals(inv: &Inventory) -> (u64, u64) {
     let mut seen: std::collections::HashSet<(bool, Sha256)> = std::collections::HashSet::new();
+    let mut bytes = 0u64;
     for f in inv.folders.iter().filter(|f| f.transfer_eligible()) {
         let Some(tree) = f.tree else { continue };
         for e in f.file_entries.iter() {
-            seen.insert((false, e.sha256));
+            if seen.insert((false, e.sha256)) {
+                bytes += e.size;
+            }
         }
         seen.insert((true, tree));
     }
-    seen.len() as u64
+    (seen.len() as u64, bytes)
 }
 
 /// The plan without its objects (`publish_objects`) and with a state that carries no local file

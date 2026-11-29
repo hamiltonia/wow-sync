@@ -529,6 +529,13 @@ impl ProgressHub {
         }
     }
 
+    /// Changes the gap between throttled events (tests).
+    pub fn set_min_interval(&self, gap: Duration) {
+        if let Ok(mut g) = self.inner.lock() {
+            g.min_interval = gap;
+        }
+    }
+
     /// The user asked to quit: starts the clock and logs what, if anything, it waits for.
     pub fn request_quit(&self) {
         let Ok(mut g) = self.inner.lock() else { return };
