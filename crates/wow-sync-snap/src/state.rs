@@ -1,0 +1,178 @@
+//! Local state: this computer's configuration and, per game version, what it last applied or
+//! published (the base) and its local backups. Lives in the app's state folder, beside (never
+//! replacing) the v0.4 files.
+
+use crate::desc::Kind;
+use crate::error::{io_at, Result, SnapError};
+use crate::util::{read_bounded, write_atomic};
+use crate::variant::VariantValidation;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const CONFIG_FILE: &str = "snap-config.json";
+pub const CONFIG_SCHEMA: u32 = 1;
+pub const DEFAULT_RETENTION_ADDONS: usize = 3;
+pub const DEFAULT_RETENTION_SETTINGS: usize = 5;
+const STATE_LIMIT: u64 = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VariantConfig {
+    /// The folder name, for example `_forever_`; identifies the version in commands.
+    pub folder: String,
+    pub product: String,
+    pub label: String,
+    /// The folder holding `.build.info` and the version folder.
+    pub install_root: PathBuf,
+    pub validation: VariantValidation,
+}
+
+impl VariantConfig {
+    pub fn dir(&self) -> PathBuf {
+        self.install_root.join(&self.folder)
+    }
+    pub fn addons_dir(&self) -> PathBuf {
+        self.dir().join("Interface").join("AddOns")
+    }
+    pub fn settings_dir(&self) -> PathBuf {
+        self.dir().join("WTF").join("Account")
+    }
+    pub fn work_dir(&self) -> PathBuf {
+        self.dir().join(".wowsync")
+    }
+    pub fn live_dir(&self, kind: Kind) -> PathBuf {
+        match kind {
+            Kind::Addons => self.addons_dir(),
+            Kind::Settings => self.settings_dir(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Config {
+    pub schema: u32,
+    pub dropbox: PathBuf,
+    /// The group's folder name under `<Dropbox>\WoW Sync\`.
+    pub group: String,
+    pub computer_id: String,
+    pub computer_name: String,
+    /// Lowercase letters and digits; part of every snapshot id.
+    pub computer_key: String,
+    pub enrolled_unix_ms: i64,
+    pub retention_addons: usize,
+    pub retention_settings: usize,
+    pub variants: Vec<VariantConfig>,
+}
+
+impl Config {
+    pub fn group_dir(&self) -> PathBuf {
+        crate::layout::group_dir(&self.dropbox, &self.group)
+    }
+    pub fn variant(&self, folder: &str) -> Option<&VariantConfig> {
+        self.variants
+            .iter()
+            .find(|v| v.folder.eq_ignore_ascii_case(folder))
+    }
+}
+
+pub fn load_config(state_dir: &Path) -> Result<Option<Config>> {
+    let p = state_dir.join(CONFIG_FILE);
+    match read_bounded(&p, STATE_LIMIT)? {
+        None => Ok(None),
+        Some(b) => serde_json::from_slice(&b)
+            .map(Some)
+            .map_err(|e| SnapError::Corrupt(format!("{}: {e}", p.display()))),
+    }
+}
+
+pub fn save_config(state_dir: &Path, c: &Config) -> Result<()> {
+    std::fs::create_dir_all(state_dir).map_err(|e| io_at(state_dir, &e))?;
+    let b = serde_json::to_vec_pretty(c).expect("config serializes");
+    write_atomic(&state_dir.join(CONFIG_FILE), &b)
+}
+
+/// What this computer last applied or published for one kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BaseRef {
+    pub id: String,
+    /// The archive that snapshot refers to, kept so a pruned description is still comparable.
+    pub archive: String,
+}
+
+/// A replaced state kept locally (R-09): `<variant>\.wowsync\backups\<op>-<kind>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Backup {
+    /// Groups the add-ons and settings replaced in one operation.
+    pub op: String,
+    pub kind: Kind,
+    pub unix_ms: i64,
+    /// What the base was before the operation, restored by an undo.
+    pub prev_base: Option<BaseRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictState {
+    /// The group's settings snapshot this computer's settings conflict with.
+    pub theirs: String,
+    /// This computer's copy, published as a conflict snapshot.
+    pub mine: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct VState {
+    pub addons_base: Option<BaseRef>,
+    pub settings_base: Option<BaseRef>,
+    /// Newest last.
+    pub backups: Vec<Backup>,
+    /// After an undo: the add-ons archive and settings snapshot not to apply again.
+    pub declined_addons: Option<String>,
+    pub declined_settings: Option<String>,
+    pub conflict: Option<ConflictState>,
+    /// This computer's last add-ons save (for "replaced by a later save").
+    pub last_saved: Option<String>,
+}
+
+pub fn vstate_path(state_dir: &Path, folder: &str) -> PathBuf {
+    state_dir.join(format!("snap-{}.json", file_safe(folder)))
+}
+
+pub fn manifest_path(state_dir: &Path, folder: &str, kind: Kind) -> PathBuf {
+    state_dir.join(format!(
+        "snap-{}-{}.manifest",
+        file_safe(folder),
+        kind.dir()
+    ))
+}
+
+pub fn backup_manifest_path(state_dir: &Path, folder: &str, op: &str, kind: Kind) -> PathBuf {
+    state_dir.join(format!(
+        "snap-{}-bk-{op}-{}.manifest",
+        file_safe(folder),
+        kind.dir()
+    ))
+}
+
+fn file_safe(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+pub fn load_vstate(state_dir: &Path, folder: &str) -> Result<VState> {
+    let p = vstate_path(state_dir, folder);
+    match read_bounded(&p, STATE_LIMIT)? {
+        None => Ok(VState::default()),
+        Some(b) => serde_json::from_slice(&b)
+            .map_err(|e| SnapError::Corrupt(format!("{}: {e}", p.display()))),
+    }
+}
+
+pub fn save_vstate(state_dir: &Path, folder: &str, s: &VState) -> Result<()> {
+    let b = serde_json::to_vec_pretty(s).expect("state serializes");
+    write_atomic(&vstate_path(state_dir, folder), &b)
+}
