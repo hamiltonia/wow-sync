@@ -209,6 +209,36 @@ Answers from an interactive review session with the orchestrator.
   with this decision. It includes publishing a `v0.2.0` GitHub pre-release
   after its gates pass.
 
+### D-35: Simplify to snapshot sync; SPEC v2 to be drafted (2026-12-01)
+
+- **Owner direction (2026-11-29, 2026-12-01):**
+  - "this design is overly complicated and should be abandoned".
+  - After comparing it with the legacy batch files: "I expected something
+    similar to the original, but tracking a few versions of zips instead of
+    just 1 … Assume the user is setting up the system with the addons
+    correctly."
+  - "We need performance and simplicity."
+- **Answers recorded (2026-12-01):**
+  1. Drop the per-add-on model. **Save add-ons** is a manual snapshot;
+     automatic sync covers the WTF settings only. Answering "agree" to
+     drafting a slimmed SPEC v2.
+  2. Add-ons and settings stay separate but linked, so settings never
+     apply over add-ons they were not taken with.
+  3. Snapshot retention is configurable, with 3 add-ons and 5 settings
+     snapshots by default.
+  4. **Save add-ons** is available on every computer: "yes".
+  5. Refactor this repository rather than rewrite it. The owner asked "why
+     a complete rewrite, and not a refactor?" and the orchestrator agreed:
+     keep the app shell, adapters, updater, CI and release; replace the
+     sync engine.
+- **Effect:** the orchestrator drafted
+  [SPEC-V2-DRAFT.md](runs/run-013/SPEC-V2-DRAFT.md) and the proposed
+  [run-013 PLAN.md](runs/run-013/PLAN.md).
+- **Not yet approved:** `SPEC.md` and `ACCEPTANCE.md` stay in force until the
+  owner approves the draft. Run-013 needs approval of its plan and credit
+  ceiling. v0.4.1 stays the current release; no v0.4.x fixes are planned
+  unless the owner asks.
+
 ### D-34: Run-012 approved: visibility, prompt quit, settings after setup (2026-11-28)
 
 - **Owner direction (2026-11-28):** "approve run-012", given after the
