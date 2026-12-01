@@ -12,8 +12,8 @@ Status: **approved (D-36, 2026-12-01). In progress.**
 
 | Packet | State | Worktree / branch |
 |---|---|---|
-| R13-spike | running | `D:\GitHub\wow-sync.worktrees\R13-spike`, `run013/R13-spike` |
-| R13-engine | waiting for the spike | (not created) |
+| R13-spike | merged (fb2ab4d); tar+zstd L3 chosen (OD-1) | removed |
+| R13-engine | running | `D:\GitHub\wow-sync.worktrees\R13-engine`, `run013/R13-engine` |
 | R13-app | waiting for the engine API | (not created) |
 | R13-review | waiting | (not created) |
 | R13-check | waiting | (not created) |
