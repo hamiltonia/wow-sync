@@ -209,6 +209,29 @@ Answers from an interactive review session with the orchestrator.
   with this decision. It includes publishing a `v0.2.0` GitHub pre-release
   after its gates pass.
 
+### D-36: Run-013 approved (2026-12-01)
+
+- **Owner direction (2026-12-01):** "approve run-013", given after
+  [SPEC-V2-DRAFT.md](runs/run-013/SPEC-V2-DRAFT.md) and
+  [run-013 PLAN.md](runs/run-013/PLAN.md) were presented.
+- **Approved as proposed:**
+  - SPEC v2 replaces the sections listed in the draft. The orchestrator
+    applies it to `SPEC.md` and `ACCEPTANCE.md`; the draft is the
+    authority until that is done.
+  - Q13-1 to Q13-6 take their defaults:
+    - the settings exclusions;
+    - a 60 s quiet check;
+    - 2 local backups;
+    - the archive format chosen from R13-spike, recorded for review;
+    - `v0.5.0` pre-release when the gates pass;
+    - a ceiling of **15,000 AIU** for run-013, with no new work started at
+      ≥ 14,000.
+- Judgment calls go in
+  [run-013 DECISIONS-FOR-REVIEW.md](runs/run-013/DECISIONS-FOR-REVIEW.md).
+- **Limits that still hold:** no write to the real Dropbox group, the real
+  WoW install or the owner's running instances. The v0.4 data in Dropbox is
+  never deleted automatically.
+
 ### D-35: Simplify to snapshot sync; SPEC v2 to be drafted (2026-12-01)
 
 - **Owner direction (2026-11-29, 2026-12-01):**
