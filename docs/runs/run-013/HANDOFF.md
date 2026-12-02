@@ -20,4 +20,5 @@ Status: **approved (D-36, 2026-12-01). In progress.**
 | R13-fix2 | merged (d3e74e5); F1–F14 fixed; A-14 bug found and fixed | removed |
 | R13-recheck | merged (cc78ec8): fix2 verified; new N1 major, N2–N5 minor | removed |
 | R13-fix3 | merged (15e66c5); N1–N5 fixed; both tiers pass | removed |
-| R13-check | running on dispatch run 46799943743 (5af8840), artifact `wow-sync-0.5.0-windows-x64` | `D:\GitHub\wow-sync.worktrees\R13-check`, `run013/R13-check` |
+| R13-check | merged (7cc2bb8): do not release; G1–G6 major; an incident wrote `snap-config.json` into the owner state | removed |
+| R13-fix4 | running (G1–G6, owner-state upgrade signal) | `D:\GitHub\wow-sync.worktrees\R13-fix4`, `run013/R13-fix4` |

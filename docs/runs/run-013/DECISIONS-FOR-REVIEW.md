@@ -64,3 +64,23 @@ the reason.
 - **Alternatives:** join the existing group automatically (could join an
   unrelated group with the same name), or number it ("My add-ons 2", the old
   behaviour, which split two computers into two groups).
+
+## OD-7 (incident, needs your decision): one file written in your app state
+
+- **What happened:** the R13-check verifier ran the v0.5.0 candidate with
+  `--help` alone (2026-12-02 03:17 UTC). The candidate ignored `--help`,
+  opened "Set up this computer" against your real state folder, and wrote
+  `%LOCALAPPDATA%\WoWSync\state\snap-config.json` (792 bytes) from your v0.4.1
+  enrollment. The verifier stopped it by PID within about a minute. Your
+  v0.4.1 files (`enrollment.json` and the others) were not modified (checked
+  by name and time only; contents not read).
+- **Left as is:** I did not delete it. v0.4.1 does not use that file. When you
+  install v0.5.0 it will be read or rewritten by the upgrade (R13-fix4 makes
+  the upgrade write nothing unless it completes).
+- **Your choice:** keep it, or delete it yourself before upgrading.
+- **Also:** during its tests the verifier filled drive D: to about 150 KB free
+  for a short time (around 03:39 UTC), then freed 12.7 GB of its own lab
+  files. If Dropbox or WoW reported a disk-full error around then, that was
+  the cause. R13-fix4 adds a free-space check before a save.
+- **Process fix:** the R13-fix4 packet makes `--help` print and exit, and the
+  next verifier is told never to launch the app without every lab flag.
