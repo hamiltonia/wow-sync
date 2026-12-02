@@ -312,8 +312,25 @@ impl Engine {
                 self.vm(&folder).waiting_for_wow = true;
                 return Ok(());
             }
+            // A-14: unshared settings are published first, linked to the add-ons they were made
+            // with, so the incoming save cannot silently take them over.
+            let mut l_apply: Option<Listing> = None;
+            let base_is_current = vs
+                .settings_base
+                .as_ref()
+                .is_some_and(|b| s.is_none_or(|s| s.desc.archive == b.archive));
+            if s_changed && vs.addons_base.is_some() && base_is_current {
+                let before = self.vstate(&folder).settings_base.map(|b| b.id);
+                self.publish_settings(vc, l, a)?;
+                if self.vstate(&folder).settings_base.map(|b| b.id) != before {
+                    self.log(
+                        "Your unshared settings were shared before the new add-ons were applied. To get them back later, restore that settings snapshot from History.",
+                    );
+                    l_apply = Some(self.list(vc)?);
+                }
+            }
             return self.operation("Applying the group's state", &folder, |e| {
-                e.apply_current_state(vc, l, false, true)
+                e.apply_current_state(vc, l_apply.as_ref().unwrap_or(l), false, true)
             });
         }
         if !declined_a {

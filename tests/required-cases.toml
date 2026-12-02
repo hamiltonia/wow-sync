@@ -646,6 +646,28 @@ tier = "offline"
 tests = [
     "archive::tests::r13fix2_f13_extract_fails_when_the_bytes_read_are_not_the_bytes_hashed",
     "archive::tests::r13fix2_f14_reserved_device_names_include_dollar_and_superscript_forms",
-    "r13fix2_f14_a_folder_name_with_odd_characters_is_a_safe_group_folder",
 ]
+
+[[case]]
+id = "R13-fix2:A-14"
+tier = "offline"
+tests = [
+    "r13fix2_a14_unpublished_settings_are_published_linked_to_the_old_addons_before_a_save_applies",
+    "r13fix2_a14_unsaved_addons_are_asked_about_and_the_replaced_copy_is_in_the_local_backup",
+]
+
+[[case]]
+id = "R13-fix2:A-36"
+tier = "offline"
+tests = ["r13fix2_a36_data_from_a_newer_format_is_not_overwritten_and_guidance_is_shown"]
+
+[[case]]
+id = "R13-fix2:A-19"
+tier = "offline"
+tests = ["r13fix2_a19_restore_applies_the_linked_addons_then_the_settings_and_a_failure_changes_nothing"]
+
+[[case]]
+id = "R13-fix2:A-03"
+tier = "offline"
+tests = ["r13fix2_a03_account_folders_mirror_as_is_including_case_and_unicode_names"]
 # <<< section: R13-fix2

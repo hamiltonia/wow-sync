@@ -14,7 +14,7 @@ No app was launched and no lab was used; all evidence is engine/unit tests (`car
 | F2 | Missing/emptied settings shared as empty | Fixed | `r13fix2_f2_a_missing_settings_folder_is_not_shared_and_says_so`, `..._losing_most_settings_files_is_not_shared`, `..._save_with_a_lost_settings_folder_keeps_the_group_settings`, `..._empty_group_settings_are_not_applied_over_local_settings`; headline: `model::tests::each_headline_state_reads_from_the_status_alone` |
 | F3 | Non-atomic two-folder swap | Fixed | `r13fix2_f3_a_crash_at_any_step_of_an_apply_leaves_folders_whole`, `..._of_an_undo_...`, `..._a_missing_live_folder_after_a_crash_is_restored_not_shared_as_empty` |
 | F4 | Settings linked to add-ons the computer lacks (after undo) | Fixed | `r13fix2_f4_settings_after_undo_stay_linked_to_the_addons_this_computer_has`, `..._settings_are_not_shared_while_the_addons_here_are_unsaved_after_undo` |
-| F5 | Missing acceptance coverage | Partly: A-22 covered by F3 crash loops; others proposed for R13-check (below) | – |
+| F5 | Missing acceptance coverage | A-14, A-36, A-19 (failure case) and A-03 now have tests; A-22 by the F3 crash loops; A-17 and A-25 stay with R13-check | `r13fix2_a14_unpublished_settings_are_published_linked_to_the_old_addons_before_a_save_applies` (failed before the fix: the settings were published linked to the new add-ons; the fix is in `eval.rs` `decide`), `r13fix2_a14_unsaved_addons_are_asked_about_and_the_replaced_copy_is_in_the_local_backup`, `r13fix2_a36_data_from_a_newer_format_is_not_overwritten_and_guidance_is_shown`, `r13fix2_a19_restore_applies_the_linked_addons_then_the_settings_and_a_failure_changes_nothing`, `r13fix2_a03_account_folders_mirror_as_is_including_case_and_unicode_names` |
 | F6 | Keep mine/theirs with new add-ons | Fixed | `r13fix2_f6_keep_theirs_brings_the_matching_addons_with_the_settings`, `..._keep_mine_after_a_new_save_applies_the_addons_before_linking_settings` |
 | F7 | Description naming an archive outside the folder | Fixed | `r13fix2_f7_a_description_that_names_an_archive_outside_the_folder_is_not_trusted` |
 | F8 | Stale unfinished uploads never cleaned | Fixed | `r13fix2_f8_unfinished_uploads_are_cleaned_up` |
@@ -44,11 +44,13 @@ No app was launched and no lab was used; all evidence is engine/unit tests (`car
 
 ## F5 items proposed for R13-check (not added as tests here)
 
-- A-14 Preserved-publish, A-36 newer-format refusal writing nothing, A-19 failed restore with unavailable
-  linked add-ons leaving prior state, A-03 case/Unicode account names mirrored as-is: cheap, should be real
-  tests in the check run.
 - A-17 (low storage) and A-25 (history wording): need a quota-limited volume / visual review.
 - GUI text for F10 and the F12 size line need a screenshot check.
+- A-14: the fix publishes the unshared settings (linked to the old add-ons) before applying and writes a
+  log line saying how to restore them; there is no persistent on-screen banner, so a check should confirm
+  the wording is enough for the user (a status field would be a small follow-up).
+- A-36: the test covers newer-format shared data (nothing written, save/apply refused, update guidance);
+  stale-application, competing old job and path relocation are not separately tested.
 
 ## Open issues
 

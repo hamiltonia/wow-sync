@@ -666,3 +666,232 @@ fn r13fix2_f14_a_folder_name_with_odd_characters_is_a_safe_group_folder() {
         assert!(!s.ends_with('.') && !s.ends_with(' ') && !s.is_empty());
     }
 }
+
+// ---- F5: acceptance rows --------------------------------------------------------------------
+
+#[test]
+fn r13fix2_a14_unpublished_settings_are_published_linked_to_the_old_addons_before_a_save_applies() {
+    let (w, mut a, mut b) = two();
+    seed(&w, &a);
+    let first = a.eng.save_addons(FOLDER).unwrap();
+    b.sync();
+    // The game runs on the laptop, so its settings edit stays unpublished while the save arrives.
+    b.gate.set_running(true);
+    b.write_setting(&w, "Alpha.lua", "AlphaDB = { laptop = 'unpublished' }");
+    b.sync();
+    a.write_addon(&w, "Alpha", "print('alpha v2')");
+    a.eng.save_addons(FOLDER).unwrap();
+    b.sync();
+    assert_ne!(
+        tree(&b.addons()),
+        tree(&a.addons()),
+        "nothing applies while WoW runs"
+    );
+    b.gate.set_running(false);
+    b.sync();
+    assert_eq!(
+        tree(&b.addons()),
+        tree(&a.addons()),
+        "the save then applies"
+    );
+    let l = b.listing();
+    let kept = l
+        .of(Kind::Settings)
+        .iter()
+        .find(|s| {
+            s.desc.computer_name == "Laptop"
+                && s.desc.addons.as_deref() == Some(first.addons_id.as_str())
+        })
+        .expect("the laptop's settings were published linked to the old add-ons");
+    assert_ne!(kept.desc.addons, l.current().0.map(|x| x.desc.id.clone()));
+    let n = kept.desc.files;
+    assert!(n > 0);
+    let restorable = b.eng.restore(FOLDER, &kept.desc.id);
+    assert!(
+        restorable.is_ok(),
+        "the kept settings can be restored: {restorable:?}"
+    );
+    b.sync();
+    assert!(alpha_setting(&b).unwrap().contains("unpublished"));
+}
+
+#[test]
+fn r13fix2_a14_unsaved_addons_are_asked_about_and_the_replaced_copy_is_in_the_local_backup() {
+    let (w, mut a, mut b) = two();
+    seed(&w, &a);
+    a.eng.save_addons(FOLDER).unwrap();
+    b.sync();
+    b.write_addon(&w, "Beta", "print('laptop unsaved')");
+    a.write_addon(&w, "Alpha", "print('alpha v2')");
+    a.eng.save_addons(FOLDER).unwrap();
+    b.sync();
+    assert!(matches!(
+        b.status().prompt,
+        Some(Prompt::UnsavedAddons { .. })
+    ));
+    b.eng
+        .resolve_unsaved_addons(FOLDER, wow_sync_snap::UnsavedChoice::UseShared)
+        .unwrap();
+    b.sync();
+    assert_eq!(tree(&b.addons()), tree(&a.addons()));
+    let work = b
+        .addons()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(".wowsync")
+        .join("backups");
+    let kept = std::fs::read_dir(&work).unwrap().flatten().any(|e| {
+        tree(&e.path())
+            .iter()
+            .any(|(k, v)| k.ends_with("Beta/core.lua") && v == b"print('laptop unsaved')")
+    });
+    assert!(kept, "the replaced add-ons are in the local backup");
+}
+
+#[test]
+fn r13fix2_a36_data_from_a_newer_format_is_not_overwritten_and_guidance_is_shown() {
+    let (w, mut a, mut b) = two();
+    seed(&w, &a);
+    a.eng.save_addons(FOLDER).unwrap();
+    b.sync();
+    let dir = a.group_dir().join("v2").join(FOLDER).join("addons");
+    let src = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .find(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .unwrap()
+        .path();
+    let text =
+        std::fs::read_to_string(&src)
+            .unwrap()
+            .replacen("\"format\": 1", "\"format\": 999", 1);
+    assert!(text.contains("999"), "the copy claims a newer format");
+    let newest = a.listing().newest_id().unwrap().to_string();
+    let next = wow_sync_snap::desc::new_id(
+        w.clock.load(std::sync::atomic::Ordering::SeqCst) + 5000,
+        "future",
+        Some(&newest),
+    );
+    w.put(&dir.join(format!("{next}.json")), text.as_bytes());
+    let before = (
+        fingerprint(&a.group_dir().join("v2").join(FOLDER)),
+        tree(&b.addons()),
+        tree(&b.settings()),
+    );
+    b.write_addon(&w, "Gamma", "print('local')");
+    b.sync();
+    assert!(b.status().needs_app_update);
+    assert!(
+        b.status().headline.contains("update WoW Sync") || b.status().headline.contains("newer")
+    );
+    assert!(matches!(
+        b.eng.save_addons(FOLDER),
+        Err(SnapError::NewerFormat)
+    ));
+    assert!(matches!(
+        b.eng.apply_current(FOLDER),
+        Err(SnapError::NewerFormat)
+    ));
+    assert_eq!(
+        fingerprint(&a.group_dir().join("v2").join(FOLDER)),
+        before.0,
+        "no shared file was written"
+    );
+    assert_eq!(tree(&b.settings()), before.2);
+    assert!(
+        tree(&b.addons()).contains_key("Gamma/core.lua"),
+        "local files are untouched"
+    );
+    let _ = before.1;
+}
+
+#[test]
+fn r13fix2_a19_restore_applies_the_linked_addons_then_the_settings_and_a_failure_changes_nothing() {
+    let (w, mut a, mut b) = two();
+    seed(&w, &a);
+    let first = a.eng.save_addons(FOLDER).unwrap();
+    let (old_addons, old_settings) = (tree(&a.addons()), tree(&a.settings()));
+    a.write_addon(&w, "Alpha", "print('alpha v2')");
+    a.write_setting(&w, "Alpha.lua", "AlphaDB = { v = 2 }");
+    a.eng.save_addons(FOLDER).unwrap();
+    b.sync();
+    assert_eq!(tree(&b.addons()), tree(&a.addons()));
+    let (cur_addons, cur_settings) = (tree(&b.addons()), tree(&b.settings()));
+    assert_ne!(cur_addons, old_addons);
+    let sid = first.settings_id.clone().unwrap();
+
+    // Failure: the linked add-ons snapshot is damaged, so nothing changes.
+    let archive = a
+        .group_dir()
+        .join("v2")
+        .join(FOLDER)
+        .join("addons")
+        .join(format!("{}.tar.zst", first.addons_id));
+    let good = std::fs::read(&archive).unwrap();
+    let mut bad = good.clone();
+    let mid = bad.len() / 2;
+    bad[mid] ^= 0xFF;
+    std::fs::write(&archive, &bad).unwrap();
+    assert!(b.eng.restore(FOLDER, &sid).is_err());
+    assert_eq!(tree(&b.addons()), cur_addons, "the add-ons are as before");
+    assert_eq!(
+        tree(&b.settings()),
+        cur_settings,
+        "the settings are as before"
+    );
+
+    // Success: both come back as one operation.
+    std::fs::write(&archive, &good).unwrap();
+    b.eng.restore(FOLDER, &sid).unwrap();
+    assert_eq!(tree(&b.addons()), old_addons);
+    assert_eq!(tree(&b.settings()), old_settings);
+}
+
+#[test]
+fn r13fix2_a03_account_folders_mirror_as_is_including_case_and_unicode_names() {
+    let (w, mut a, mut b) = two();
+    seed(&w, &a);
+    for acct in ["MyAcct", "Ünï123", "名前"] {
+        w.put(
+            &a.settings().join(acct).join("SavedVariables").join("x.lua"),
+            format!("X = '{acct}'").as_bytes(),
+        );
+    }
+    w.put(&b.config_wtf(), b"SET laptop 1");
+    a.eng.save_addons(FOLDER).unwrap();
+    b.sync();
+    assert_eq!(tree(&b.settings()), tree(&a.settings()));
+    let names: Vec<String> = std::fs::read_dir(b.settings())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    for n in ["MyAcct", "Ünï123", "名前", "ACC"] {
+        assert!(
+            names.contains(&n.to_string()),
+            "{n} keeps its exact name: {names:?}"
+        );
+    }
+    // A case-only rename on one computer arrives as that exact name, with no second copy.
+    std::fs::rename(a.settings().join("MyAcct"), a.settings().join("tmp-rename")).unwrap();
+    std::fs::rename(a.settings().join("tmp-rename"), a.settings().join("MYACCT")).unwrap();
+    a.sync();
+    b.sync();
+    assert_eq!(tree(&b.settings()), tree(&a.settings()));
+    let names: Vec<String> = std::fs::read_dir(b.settings())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    assert!(names.contains(&"MYACCT".to_string()));
+    assert_eq!(
+        names
+            .iter()
+            .filter(|n| n.eq_ignore_ascii_case("myacct"))
+            .count(),
+        1
+    );
+    assert_eq!(std::fs::read(b.config_wtf()).unwrap(), b"SET laptop 1");
+}
