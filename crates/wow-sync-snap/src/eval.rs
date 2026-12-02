@@ -2,7 +2,7 @@
 //! decide what (if anything) to do, and keep the status current. A quiet pass reads directory
 //! listings and file sizes only, writes nothing, and leaves the status untouched.
 
-use crate::desc::{parse_id, Kind};
+use crate::desc::{parse_id, Kind, Role};
 use crate::engine::{info_of, Engine, RETRY_AFTER_MS};
 use crate::error::{Result, SnapError};
 use crate::state::VariantConfig;
@@ -11,6 +11,7 @@ use crate::store::{Listed, Listing, INFLIGHT_MS};
 use crate::util::{read_bounded, write_atomic};
 use crate::variant;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering;
 
 pub const STALE_MS: i64 = 3 * 60 * 60 * 1000;
 pub const HEARTBEAT_MS: i64 = 60 * 60 * 1000;
@@ -87,7 +88,7 @@ fn pair(l: &Listing) -> (Option<Listed>, Option<Listed>) {
 /// The problem line for lost settings; names both ways out.
 pub fn lost_text(l: &SettingsLost) -> String {
     format!(
-        "Your settings folder is missing or nearly empty ({} files here, it had {}), so it was not shared. Apply the group's settings to bring yours back, or share this computer's settings as they are to remove those files for every computer.",
+        "Your settings folder is missing or nearly empty ({} files here, it had {}), so it was not shared. Choose Apply the group's settings to bring yours back, or Share this computer's settings as they are to remove those files for every computer.",
         l.now, l.was
     )
 }
@@ -113,14 +114,30 @@ impl Engine {
 
     /// One evaluation of every game version.
     pub fn tick(&mut self) {
-        if self.crashed {
+        if self.crashed || self.hub.stopping.load(Ordering::Relaxed) {
             return;
         }
         let Some(cfg) = &self.cfg else { return };
         let vcs = cfg.variants.clone();
         self.refresh_removed();
         for vc in &vcs {
-            if let Err(e) = self.eval_variant(vc) {
+            let t0 = std::time::Instant::now();
+            let (full0, ops0) = (
+                self.full_checks,
+                self.hub.ops_started.load(Ordering::Relaxed),
+            );
+            let r = self.eval_variant(vc);
+            if self.hub.dev_timing.load(Ordering::Relaxed)
+                && self.full_checks != full0
+                && self.hub.ops_started.load(Ordering::Relaxed) == ops0
+            {
+                self.log(format!(
+                    "dev: quiet check of {} took {} ms",
+                    vc.label,
+                    t0.elapsed().as_millis()
+                ));
+            }
+            if let Err(e) = r {
                 let msg = e.to_string();
                 let v = self
                     .views
@@ -207,6 +224,7 @@ impl Engine {
             }
         }
         let fail_key = format!("{sig}|{wow:?}");
+        self.full_checks += 1;
         let backoff = self
             .cache
             .get(&folder)
@@ -510,13 +528,26 @@ impl Engine {
                     if force {
                         return Err(SnapError::Refused(why.into()));
                     }
-                    self.vm_problem(&folder, why);
+                    // Keep them in the group's history, never current and never linked, so the
+                    // group's own save wins and these are not shared again over it.
+                    let d = self.publish_aside(vc, l, Role::Preserved, &m, None, None)?;
+                    self.set_base(
+                        vc,
+                        Kind::Settings,
+                        Some(crate::state::BaseRef {
+                            id: d.id.clone(),
+                            archive: d.archive.clone(),
+                        }),
+                        None,
+                    )?;
+                    self.log(
+                        "Your settings changed, but the add-ons they go with are no longer kept. They were kept in History and not shared.",
+                    );
                     return Ok(());
                 }
                 _ if force => {
                     return Err(SnapError::NeedsChoice(
-                        "The add-ons here differ from the group's and are not saved. Save or discard them first."
-                            .into(),
+                        crate::messages::ADDONS_NOT_SAVED.into(),
                     ))
                 }
                 _ => return Ok(()),
@@ -545,10 +576,10 @@ impl Engine {
                 Some(&m),
             )?;
             e.log(format!(
-                "Shared settings: {} files, {} → snapshot {}",
+                "Shared settings: {} files, {} → {}",
                 d.files,
                 crate::util::human_bytes(d.bytes),
-                crate::engine::short_id(&d.id)
+                e.name_of(&d)
             ));
             e.prune(vc);
             Ok(())
@@ -767,6 +798,7 @@ impl Engine {
                 .unwrap_or_default(),
             variants: Vec::new(),
             removed_from_group: self.removed,
+            upgrade_problem: self.upgrade_problem.clone(),
         };
         if let Some(c) = &self.cfg {
             for v in &c.variants {

@@ -48,6 +48,39 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// `2 Dec 03:41` for a Unix time in milliseconds at a local offset in minutes.
+pub fn local_stamp(ms: i64, offset_min: i32) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let secs = ms.div_euclid(1000) + i64::from(offset_min) * 60;
+    let (_, m, d) = civil_from_days(secs.div_euclid(86_400));
+    let t = secs.rem_euclid(86_400);
+    format!(
+        "{d} {} {:02}:{:02}",
+        MONTHS[(m - 1) as usize],
+        t / 3600,
+        (t / 60) % 60
+    )
+}
+
+/// How a snapshot is named everywhere a person sees it: `settings from LENOVOFISH, 2 Dec 03:41`.
+pub fn snapshot_name(
+    kind: crate::desc::Kind,
+    computer: &str,
+    created_ms: i64,
+    offset_min: i32,
+) -> String {
+    let what = match kind {
+        crate::desc::Kind::Addons => "add-ons",
+        crate::desc::Kind::Settings => "settings",
+    };
+    format!(
+        "{what} from {computer}, {}",
+        local_stamp(created_ms, offset_min)
+    )
+}
+
 /// `20261201T183005Z` for a Unix time in seconds.
 pub fn compact_utc(secs: i64) -> String {
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));

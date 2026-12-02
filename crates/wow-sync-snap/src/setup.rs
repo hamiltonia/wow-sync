@@ -204,8 +204,30 @@ pub struct V04Summary {
     pub groups: Vec<(String, u64)>,
 }
 
+/// v0.4 kept its data under `<shared root>\WoWSync`, and its shared root was the
+/// `WoW Sync` folder inside Dropbox. Both places are looked at.
+fn v04_root(dropbox: &Path) -> PathBuf {
+    let inner = dropbox.join("WoW Sync").join(layout::V04_ROOT_NAME);
+    if inner.join("groups").is_dir() {
+        inner
+    } else {
+        dropbox.join(layout::V04_ROOT_NAME)
+    }
+}
+
+/// The Dropbox folder for a v0.4 `shared_root` (which already ends in `WoW Sync`).
+fn dropbox_of_v04(shared_root: &Path) -> PathBuf {
+    let ends_in_wow_sync = shared_root
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("WoW Sync"));
+    match shared_root.parent() {
+        Some(p) if ends_in_wow_sync => p.to_path_buf(),
+        _ => shared_root.to_path_buf(),
+    }
+}
+
 pub fn v04_summary(dropbox: &Path) -> Option<V04Summary> {
-    let root = dropbox.join(layout::V04_ROOT_NAME);
+    let root = v04_root(dropbox);
     let groups = root.join("groups");
     let rd = std::fs::read_dir(&groups).ok()?;
     let mut out = Vec::new();
@@ -251,13 +273,12 @@ fn info_of(c: &Config) -> ComputerInfo {
 }
 
 fn v04_present(dropbox: &Path) -> bool {
-    let root = dropbox.join(layout::V04_ROOT_NAME);
-    root.join("groups").is_dir()
+    v04_root(dropbox).join("groups").is_dir()
 }
 
-/// Deletes `<dropbox>\WoWSync` after checking it is v0.4 data (never the v2 folder).
+/// Deletes the v0.4 `WoWSync` folder after checking it is v0.4 data (never the v2 folder).
 pub fn remove_v04_data_at(dropbox: &Path) -> Result<()> {
-    let root = dropbox.join(layout::V04_ROOT_NAME);
+    let root = v04_root(dropbox);
     let meta = std::fs::symlink_metadata(&root)
         .map_err(|_| SnapError::NotFound("There is no v0.4 data in the shared folder.".into()))?;
     if !meta.is_dir() || meta.file_type().is_symlink() || !root.join("groups").is_dir() {
@@ -274,12 +295,17 @@ impl Setup {
             state_dir: state_dir.to_path_buf(),
         };
         // An unreadable enrollment counts as none: setup is offered again.
-        if !matches!(state::load_config(state_dir), Ok(Some(_))) {
-            if let Some(c) = migrate_v04(state_dir) {
-                state::save_config(state_dir, &c)?;
-            }
-        }
+        let _ = migrate_if_needed(state_dir);
         Ok(s)
+    }
+
+    /// Test hook: opens the state folder without carrying an earlier setup forward.
+    #[doc(hidden)]
+    pub fn open_without_upgrade(state_dir: &Path) -> Result<Setup> {
+        std::fs::create_dir_all(state_dir).map_err(|e| crate::error::io_at(state_dir, &e))?;
+        Ok(Setup {
+            state_dir: state_dir.to_path_buf(),
+        })
     }
 
     fn load(&self) -> Result<Config> {
@@ -738,15 +764,65 @@ impl Setup {
     }
 }
 
-/// Reads what v0.4 left in the state folder (never changes or deletes it).
-fn migrate_v04(state_dir: &Path) -> Option<Config> {
-    let en = read_json(&state_dir.join("enrollment.json"))?;
+/// The setup an earlier build wrote from a v0.4 record whose shared root already ended in
+/// `WoW Sync`, with no snapshot data under it yet.
+fn is_doubled_upgrade(state_dir: &Path, c: &Config) -> bool {
+    let Some(en) = read_json(&state_dir.join("enrollment.json")) else {
+        return false;
+    };
+    let Some(root) = json_str(&en, "shared_root") else {
+        return false;
+    };
+    let root = PathBuf::from(root);
+    if c.dropbox != root || dropbox_of_v04(&root) == root {
+        return false;
+    }
+    let v2 = layout::v2_dir(&layout::group_dir(&c.dropbox, &c.group));
+    let has_data = std::fs::read_dir(&v2).is_ok_and(|rd| {
+        rd.flatten()
+            .any(|e| e.file_name() != std::ffi::OsStr::new("computers"))
+    });
+    !has_data
+}
+
+/// Brings a v0.4 enrollment forward when this computer has no current setup. Returns why it
+/// could not, when v0.4 records exist; nothing is written unless the whole upgrade works.
+pub fn migrate_if_needed(state_dir: &Path) -> std::result::Result<bool, String> {
+    if let Ok(Some(c)) = state::load_config(state_dir) {
+        if !is_doubled_upgrade(state_dir, &c) {
+            return Ok(false);
+        }
+        // An earlier build carried a v0.4 setup over to `WoW Sync\WoW Sync`, where nothing was
+        // ever saved. It is redone against the real folder.
+        let p = state_dir.join(state::CONFIG_FILE);
+        std::fs::remove_file(&p)
+            .map_err(|e| format!("The old upgrade could not be redone: {e}"))?;
+    }
+    match migrate_v04(state_dir)? {
+        Some(c) => {
+            state::save_config(state_dir, &c)
+                .map_err(|e| format!("The upgrade could not save this computer's setup: {e}"))?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// Reads what v0.4 left in the state folder (never changes or deletes it). `Ok(None)` means
+/// there is nothing to upgrade.
+fn migrate_v04(state_dir: &Path) -> std::result::Result<Option<Config>, String> {
+    let Some(en) = read_json(&state_dir.join("enrollment.json")) else {
+        return Ok(None);
+    };
+    let bad = |what: &str| format!("The old record has no {what}.");
     let comp = read_json(&state_dir.join("computer.json"));
-    let dropbox = PathBuf::from(json_str(&en, "shared_root")?);
-    let install_root = PathBuf::from(json_str(&en, "install_root")?);
-    let folder = json_str(&en, "variant_folder")?;
-    let product = json_str(&en, "product")?;
-    let gid = json_str(&en, "group_id")?;
+    let shared_root = json_str(&en, "shared_root").ok_or_else(|| bad("shared folder"))?;
+    let dropbox = dropbox_of_v04(Path::new(&shared_root));
+    let install_root =
+        PathBuf::from(json_str(&en, "install_root").ok_or_else(|| bad("game folder"))?);
+    let folder = json_str(&en, "variant_folder").ok_or_else(|| bad("game version"))?;
+    let product = json_str(&en, "product").ok_or_else(|| bad("game version"))?;
+    let gid = json_str(&en, "group_id").ok_or_else(|| bad("group"))?;
     let name = comp
         .as_ref()
         .and_then(|c| json_str(c, "display_name"))
@@ -755,18 +831,13 @@ fn migrate_v04(state_dir: &Path) -> Option<Config> {
         .as_ref()
         .and_then(|c| json_str(c, "computer_id"))
         .unwrap_or_else(|| random_hex(16));
-    let group_name = read_json(
-        &dropbox
-            .join(layout::V04_ROOT_NAME)
-            .join("groups")
-            .join(&gid)
-            .join("group.json"),
-    )
-    .and_then(|g| json_str(&g, "display_name"))
-    .unwrap_or_else(|| "Group".into());
+    let v04 = v04_root(&dropbox);
+    let group_name = read_json(&v04.join("groups").join(&gid).join("group.json"))
+        .and_then(|g| json_str(&g, "display_name"))
+        .unwrap_or_else(|| "Group".into());
     // Two v0.4 groups with one name keep distinct folders: the later id gets its id appended.
     let mut group = layout::safe_folder_name(&group_name);
-    if let Ok(rd) = std::fs::read_dir(dropbox.join(layout::V04_ROOT_NAME).join("groups")) {
+    if let Ok(rd) = std::fs::read_dir(v04.join("groups")) {
         let clash = rd.flatten().any(|e| {
             let other = e.file_name().to_string_lossy().to_string();
             other != gid
@@ -780,7 +851,7 @@ fn migrate_v04(state_dir: &Path) -> Option<Config> {
             group = layout::safe_folder_name(&format!("{group_name} {tail}"));
         }
     }
-    let val = en.get("validation")?;
+    let val = en.get("validation").ok_or_else(|| bad("game check"))?;
     let flag = |k: &str| val.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
     let validation = variant::VariantValidation {
         kind: json_str(val, "kind").unwrap_or_else(|| "known".into()),
@@ -818,7 +889,7 @@ fn migrate_v04(state_dir: &Path) -> Option<Config> {
             Some((&group, &key)),
             false,
         )
-        .ok()?;
+        .map_err(|e| format!("The old group cannot be joined as it is: {e}"))?;
     }
     let c = Config {
         schema: state::CONFIG_SCHEMA,
@@ -832,6 +903,6 @@ fn migrate_v04(state_dir: &Path) -> Option<Config> {
         retention_settings: state::DEFAULT_RETENTION_SETTINGS,
         variants,
     };
-    Setup::write_peer(&c).ok()?;
-    Some(c)
+    Setup::write_peer(&c).map_err(|e| format!("The shared folder could not be written to: {e}"))?;
+    Ok(Some(c))
 }

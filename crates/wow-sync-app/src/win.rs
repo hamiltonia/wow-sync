@@ -17,6 +17,29 @@ mod imp {
         fn SetEvent(h: isize) -> i32;
         fn WaitForSingleObject(h: isize, ms: u32) -> u32;
         fn GetLastError() -> u32;
+        fn AttachConsole(pid: u32) -> i32;
+        fn GetStdHandle(which: u32) -> isize;
+    }
+
+    /// Writes `text` where a person started the program from: a redirected stream when there
+    /// is one, otherwise the parent's console (this build has no console of its own).
+    pub fn console_print(text: &str, error: bool) {
+        use std::io::Write;
+        const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+        // SAFETY: plain Win32 calls with no pointers.
+        let handle = unsafe {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+            GetStdHandle(if error { 0xFFFF_FFF4 } else { 0xFFFF_FFF5 })
+        };
+        if handle != 0 && handle != -1 {
+            if error {
+                let _ = std::io::stderr().write_all(text.as_bytes());
+            } else {
+                let _ = std::io::stdout().write_all(text.as_bytes());
+            }
+        } else if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open("CONOUT$") {
+            let _ = f.write_all(text.as_bytes());
+        }
     }
 
     const SW_HIDE: i32 = 0;
@@ -197,6 +220,13 @@ mod imp {
     pub fn set_autostart(_on: bool, _command: &str) -> bool {
         false
     }
+    pub fn console_print(text: &str, error: bool) {
+        if error {
+            eprint!("{text}");
+        } else {
+            print!("{text}");
+        }
+    }
 }
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -218,7 +248,9 @@ pub fn take_visibility_request() -> Option<bool> {
     }
 }
 
-pub use imp::{autostart_enabled, set_autostart, set_visible, show_requested, single_instance};
+pub use imp::{
+    autostart_enabled, console_print, set_autostart, set_visible, show_requested, single_instance,
+};
 
 /// Opens a folder in the system file manager. Returns false when it is not a folder or the
 /// file manager could not be started. The path is passed as one argument, never to a shell.

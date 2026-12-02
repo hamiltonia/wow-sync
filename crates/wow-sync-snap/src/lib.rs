@@ -15,6 +15,7 @@ pub mod eval;
 pub mod gate;
 pub mod layout;
 pub mod manifest;
+pub mod messages;
 pub mod ops;
 pub mod service;
 pub mod setup;

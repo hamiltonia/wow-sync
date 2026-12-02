@@ -94,6 +94,78 @@ pub fn now_unix_ms() -> i64 {
     }
 }
 
+/// Bytes free for this user on the volume holding `dir` (an existing folder); `None` when it
+/// cannot be read, in which case callers do not refuse.
+pub fn free_bytes(dir: &std::path::Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut avail = 0u64;
+        // SAFETY: `wide` is NUL-terminated and `avail` is a valid out pointer; the others are null.
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut avail,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(avail)
+    }
+    #[cfg(not(windows))]
+    {
+        let out = std::process::Command::new("df")
+            .args(["-Pk"])
+            .arg(dir)
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let kib: u64 = text
+            .lines()
+            .nth(1)?
+            .split_whitespace()
+            .nth(3)?
+            .parse()
+            .ok()?;
+        Some(kib.saturating_mul(1024))
+    }
+}
+
+/// Minutes this computer's local time is ahead of UTC right now (0 when unknown).
+pub fn local_offset_minutes() -> i32 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+        // SAFETY: zeroed is a valid initial value for this plain struct.
+        let mut z: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: `z` is a valid out pointer.
+        let id = unsafe { GetTimeZoneInformation(&mut z) };
+        let bias = match id {
+            1 => z.Bias + z.StandardBias,
+            2 => z.Bias + z.DaylightBias,
+            0 => z.Bias,
+            _ => return 0,
+        };
+        -bias
+    }
+    #[cfg(not(windows))]
+    {
+        let Ok(out) = std::process::Command::new("date").arg("+%z").output() else {
+            return 0;
+        };
+        let t = String::from_utf8_lossy(&out.stdout);
+        let t = t.trim();
+        if t.len() != 5 {
+            return 0;
+        }
+        let sign = if t.starts_with('-') { -1 } else { 1 };
+        let n = |r: std::ops::Range<usize>| t[r].parse::<i32>().unwrap_or(0);
+        sign * (n(1..3) * 60 + n(3..5))
+    }
+}
+
 /// 16 random bytes as 32 lowercase hex characters. Panics if the OS random
 /// source fails; an unpredictable id cannot be replaced by a weaker one.
 pub fn random_id_hex() -> String {

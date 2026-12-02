@@ -130,10 +130,8 @@ struct FileReader<'a> {
 impl Read for FileReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if self.cancel.load(Ordering::Relaxed) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
-                "cancelled",
-            ));
+            // Not `Interrupted`: copy loops retry that kind forever, which froze a save.
+            return Err(std::io::Error::other("cancelled"));
         }
         let n = self.f.read(buf)?;
         self.read += n as u64;
@@ -231,12 +229,7 @@ fn create_inner(
         let r = tar.append_data(&mut h, &e.path, (&mut rd).take(e.size));
         let read = rd.read;
         match r {
-            Err(er)
-                if er.kind() == std::io::ErrorKind::Interrupted
-                    && cancel.load(Ordering::Relaxed) =>
-            {
-                return Err(SnapError::Cancelled)
-            }
+            Err(_) if cancel.load(Ordering::Relaxed) => return Err(SnapError::Cancelled),
             Err(er) => return Err(SnapError::from(er)),
             Ok(()) => {}
         }
