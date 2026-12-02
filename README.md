@@ -59,8 +59,15 @@ Run-012 (D-34) published the `v0.4.1`
 what a pass is doing, adds a live Log tab, a Computer and group panel to change
 folders or groups after setup, and a prompt, visible Quit. Decisions:
 [DECISIONS-FOR-REVIEW.md](docs/runs/run-012/DECISIONS-FOR-REVIEW.md). Report:
-[docs/runs/run-012/REPORT.md](docs/runs/run-012/REPORT.md). The latest release
-is `v0.4.1`.
+[docs/runs/run-012/REPORT.md](docs/runs/run-012/REPORT.md).
+Run-013 (D-36, D-37) published the `v0.5.0`
+[pre-release](https://github.com/hamiltonia/wow-sync/releases/tag/v0.5.0)
+([notes](docs/release/v0.5.0.md)). It replaces per-add-on reconciliation with
+snapshot sync: add-ons are saved on demand, settings sync automatically and
+stay linked to their add-ons, and History offers restore and undo. Decisions:
+[DECISIONS-FOR-REVIEW.md](docs/runs/run-013/DECISIONS-FOR-REVIEW.md). Report:
+[docs/runs/run-013/REPORT.md](docs/runs/run-013/REPORT.md). The latest release
+is `v0.5.0`.
 Repository layout: [docs/REPO-MAP.md](docs/REPO-MAP.md).
 
 This repository (`hamiltonia/wow-sync`) is the permanent project home. It is not
