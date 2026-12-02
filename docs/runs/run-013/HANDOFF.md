@@ -19,5 +19,5 @@ Status: **approved (D-36, 2026-12-01). In progress.**
 | R13-review | merged (72e65e9): 1 blocker, 4 major, 9 minor | removed |
 | R13-fix2 | merged (d3e74e5); F1–F14 fixed; A-14 bug found and fixed | removed |
 | R13-recheck | merged (cc78ec8): fix2 verified; new N1 major, N2–N5 minor | removed |
-| R13-fix3 | running (N1–N5) | `D:\GitHub\wow-sync.worktrees\R13-fix3`, `run013/R13-fix3` |
+| R13-fix3 | merged (15e66c5); N1–N5 fixed; both tiers pass | removed |
 | R13-check | running on dispatch run 46799943743 (5af8840), artifact `wow-sync-0.5.0-windows-x64` | `D:\GitHub\wow-sync.worktrees\R13-check`, `run013/R13-check` |
