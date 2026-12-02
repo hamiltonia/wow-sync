@@ -222,7 +222,9 @@ impl Store {
             }
             descs.sort_by(|a, b| a.id.cmp(&b.id));
             for d in descs {
-                let complete = archives.get(&d.archive).is_some_and(|(sz, _)| *sz == d.size);
+                let complete = archives
+                    .get(&d.archive)
+                    .is_some_and(|(sz, _)| *sz == d.size);
                 if !complete && now_ms - d.created_unix_ms < INFLIGHT_MS {
                     out.arriving = true;
                 }

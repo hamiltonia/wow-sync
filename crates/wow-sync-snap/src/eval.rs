@@ -18,6 +18,8 @@ const PEER_LIMIT: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct PeerVariant {
+    #[serde(default)]
+    pub product: String,
     pub addons_base: Option<String>,
     pub settings_base: Option<String>,
     pub state: String,
@@ -109,9 +111,17 @@ impl Engine {
         for vc in &vcs {
             if let Err(e) = self.eval_variant(vc) {
                 let msg = e.to_string();
-                if let Some(v) = self.views.get_mut(&vc.folder) {
-                    v.last_error = Some(msg);
-                }
+                let v = self
+                    .views
+                    .entry(vc.folder.clone())
+                    .or_insert_with(|| VariantStatus {
+                        variant: vc.folder.clone(),
+                        label: vc.label.clone(),
+                        product: vc.product.clone(),
+                        ..Default::default()
+                    });
+                v.headline = msg.clone();
+                v.last_error = Some(msg);
             }
         }
         self.write_status_file();
@@ -187,10 +197,7 @@ impl Engine {
 
         let (a_changed, _) = self.changed(vc, Kind::Addons)?;
         let wow_closed = wow.closed();
-        let mut s_changed = self.cache.get(&folder).is_some_and(|c| c.s_changed);
-        if wow_closed {
-            s_changed = self.changed(vc, Kind::Settings)?.0;
-        }
+        let s_changed = self.changed(vc, Kind::Settings)?.0;
         {
             let c = self.cache.entry(folder.clone()).or_default();
             c.a_changed = a_changed;
@@ -229,7 +236,11 @@ impl Engine {
         let folder = vc.folder.clone();
         let vs = self.vstate(&folder);
         let declined_a = vs.declined_addons.as_deref() == Some(a.desc.archive.as_str());
-        let a_new = vs.addons_base.as_ref().is_none_or(|b| b.archive != a.desc.archive) && !declined_a;
+        let a_new = vs
+            .addons_base
+            .as_ref()
+            .is_none_or(|b| b.archive != a.desc.archive)
+            && !declined_a;
         if a_new {
             if vs.addons_base.is_some() && a_changed {
                 self.vm(&folder).prompt = Some(Prompt::UnsavedAddons {
@@ -281,7 +292,11 @@ impl Engine {
                 return Ok(());
             }
         }
-        let s_new = vs.settings_base.as_ref().is_none_or(|b| b.archive != s.desc.archive) && !declined_s;
+        let s_new = vs
+            .settings_base
+            .as_ref()
+            .is_none_or(|b| b.archive != s.desc.archive)
+            && !declined_s;
         if s_new {
             if !wow_closed {
                 self.vm(&folder).waiting_for_wow = true;
@@ -302,7 +317,11 @@ impl Engine {
                 e.apply_current_state(vc, l, false, true)
             });
         }
-        if let Some(b) = vs.settings_base.as_ref().filter(|b| b.id != s.desc.id && !declined_s) {
+        if let Some(b) = vs
+            .settings_base
+            .as_ref()
+            .filter(|b| b.id != s.desc.id && !declined_s)
+        {
             let _ = b;
             self.set_base(
                 vc,
@@ -330,7 +349,9 @@ impl Engine {
             };
             // The caller's folder is the one being evaluated: set on every view that has none.
             for v in self.views.values_mut() {
-                if v.prompt.is_none() && v.current_settings.as_ref().map(|c| &c.id) == Some(&theirs.desc.id) {
+                if v.prompt.is_none()
+                    && v.current_settings.as_ref().map(|c| &c.id) == Some(&theirs.desc.id)
+                {
                     v.prompt = Some(p.clone());
                 }
             }
@@ -374,12 +395,27 @@ impl Engine {
         })
     }
 
-    fn finish_view(&mut self, vc: &VariantConfig, l: &Listing, now: i64, a_changed: bool, s_changed: bool) {
+    fn finish_view(
+        &mut self,
+        vc: &VariantConfig,
+        l: &Listing,
+        now: i64,
+        a_changed: bool,
+        s_changed: bool,
+    ) {
         let folder = vc.folder.clone();
         let vs = self.vstate(&folder);
         let (cur_a, cur_s) = pair(l);
-        let my_key = self.cfg.as_ref().map(|c| c.computer_key.clone()).unwrap_or_default();
-        let my_name = self.cfg.as_ref().map(|c| c.computer_name.clone()).unwrap_or_default();
+        let my_key = self
+            .cfg
+            .as_ref()
+            .map(|c| c.computer_key.clone())
+            .unwrap_or_default();
+        let my_name = self
+            .cfg
+            .as_ref()
+            .map(|c| c.computer_name.clone())
+            .unwrap_or_default();
         let group_dir = self.cfg.as_ref().map(|c| c.group_dir());
         let (peers, removed): (Vec<_>, Vec<_>) = group_dir
             .as_ref()
@@ -396,7 +432,9 @@ impl Engine {
         v.current_settings = cur_s.as_ref().map(|x| info_of(&x.desc));
         v.addons_changed_here = a_changed && (vs.addons_base.is_some() || cur_a.is_none());
         v.settings_changed_here = s_changed && (vs.settings_base.is_some() || cur_s.is_none());
-        v.can_undo_restore = cur_s.as_ref().is_some_and(|s| s.desc.restored_over.is_some());
+        v.can_undo_restore = cur_s
+            .as_ref()
+            .is_some_and(|s| s.desc.restored_over.is_some());
         v.superseded.clear();
         if let (Some(mine), Some(cur)) = (vs.last_saved.as_deref(), cur_a.as_ref()) {
             if cur.desc.id.as_str() > mine && cur.desc.computer != my_key {
@@ -433,9 +471,9 @@ impl Engine {
             let up = match (&cur_a, pv) {
                 (Some(a), Some(pv)) => Some(
                     pv.addons_base.as_deref() == Some(a.desc.id.as_str())
-                        && cur_s
-                            .as_ref()
-                            .is_none_or(|s| pv.settings_base.as_deref() == Some(s.desc.id.as_str())),
+                        && cur_s.as_ref().is_none_or(|s| {
+                            pv.settings_base.as_deref() == Some(s.desc.id.as_str())
+                        }),
                 ),
                 _ => None,
             };
@@ -446,7 +484,11 @@ impl Engine {
                 stale: now - p.updated_unix_ms > STALE_MS,
                 addons_base: pv.and_then(|x| x.addons_base.clone()),
                 settings_base: pv.and_then(|x| x.settings_base.clone()),
-                up_to_date: up,
+                up_to_date: if now - p.updated_unix_ms > STALE_MS {
+                    None
+                } else {
+                    up
+                },
                 state: pv.map(|x| x.state.clone()).unwrap_or_default(),
             });
         }
@@ -457,7 +499,13 @@ impl Engine {
         v.headline = headline.clone();
         if let Some(r) = v.computers.iter_mut().find(|r| r.is_this) {
             r.state = headline;
-            r.up_to_date = Some(!v.waiting_for_wow && v.prompt.is_none() && !v.addons_changed_here && v.last_error.is_none() && !v.no_snapshot_yet);
+            r.up_to_date = Some(
+                !v.waiting_for_wow
+                    && v.prompt.is_none()
+                    && !v.addons_changed_here
+                    && v.last_error.is_none()
+                    && !v.no_snapshot_yet,
+            );
         }
     }
 
@@ -480,6 +528,7 @@ impl Engine {
                 pf.variants.insert(
                     v.folder.clone(),
                     PeerVariant {
+                        product: v.product.clone(),
                         addons_base: view.base_addons.clone(),
                         settings_base: view.base_settings.clone(),
                         state: view.headline.clone(),
@@ -501,12 +550,14 @@ impl Engine {
         }
         pf.updated_unix_ms = now;
         let dir = crate::layout::computers_dir(&group);
-        let r = std::fs::create_dir_all(&dir).map_err(crate::error::SnapError::from).and_then(|_| {
-            write_atomic(
-                &peer_path(&group, &pf.key),
-                &serde_json::to_vec_pretty(&pf).expect("status serializes"),
-            )
-        });
+        let r = std::fs::create_dir_all(&dir)
+            .map_err(crate::error::SnapError::from)
+            .and_then(|_| {
+                write_atomic(
+                    &peer_path(&group, &pf.key),
+                    &serde_json::to_vec_pretty(&pf).expect("status serializes"),
+                )
+            });
         match r {
             Ok(()) => self.status_file = Some((body, now)),
             Err(e) => self.log(format!("Could not write this computer's status: {e}")),
@@ -517,8 +568,16 @@ impl Engine {
         let mut snap = StatusSnapshot {
             generation: 0,
             enrolled: self.cfg.is_some(),
-            computer_name: self.cfg.as_ref().map(|c| c.computer_name.clone()).unwrap_or_default(),
-            group: self.cfg.as_ref().map(|c| c.group.clone()).unwrap_or_default(),
+            computer_name: self
+                .cfg
+                .as_ref()
+                .map(|c| c.computer_name.clone())
+                .unwrap_or_default(),
+            group: self
+                .cfg
+                .as_ref()
+                .map(|c| c.group.clone())
+                .unwrap_or_default(),
             variants: Vec::new(),
             removed_from_group: self.removed,
         };

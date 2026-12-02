@@ -35,7 +35,10 @@ impl Engine {
         let vs = self.vstate(&vc.folder);
         let (a_changed, ma) = self.changed(vc, Kind::Addons)?;
         if let Some(a) = &cur_a {
-            let same = vs.addons_base.as_ref().is_some_and(|b| b.archive == a.desc.archive);
+            let same = vs
+                .addons_base
+                .as_ref()
+                .is_some_and(|b| b.archive == a.desc.archive);
             if same && !a_changed {
                 return Err(SnapError::Refused(
                     "Nothing to save: the add-ons here are the same as the group's.".into(),
@@ -133,8 +136,14 @@ impl Engine {
             return Ok(());
         };
         let vs = self.vstate(&vc.folder);
-        let a_same = vs.addons_base.as_ref().is_some_and(|b| b.archive == a.desc.archive);
-        let s_new = vs.settings_base.as_ref().is_none_or(|b| b.archive != s.desc.archive);
+        let a_same = vs
+            .addons_base
+            .as_ref()
+            .is_some_and(|b| b.archive == a.desc.archive);
+        let s_new = vs
+            .settings_base
+            .as_ref()
+            .is_none_or(|b| b.archive != s.desc.archive);
         if !(a_same && s_new) {
             return Ok(());
         }
@@ -182,12 +191,18 @@ impl Engine {
             return Ok(());
         };
         let vs = self.vstate(&vc.folder);
-        let a_diff = vs.addons_base.as_ref().is_none_or(|b| b.archive != a.desc.archive);
+        let a_diff = vs
+            .addons_base
+            .as_ref()
+            .is_none_or(|b| b.archive != a.desc.archive);
         let need_a = a_diff || (explicit && self.changed(vc, Kind::Addons)?.0);
         let need_s = match &cur_s {
             None => false,
             Some(s) => {
-                let diff = vs.settings_base.as_ref().is_none_or(|b| b.archive != s.desc.archive);
+                let diff = vs
+                    .settings_base
+                    .as_ref()
+                    .is_none_or(|b| b.archive != s.desc.archive);
                 diff || (explicit && self.changed(vc, Kind::Settings)?.0)
             }
         };
@@ -326,11 +341,14 @@ impl Engine {
                         }),
                         Some(&m),
                     )?;
-                    e.log(format!("Kept this computer's settings as the group's → snapshot {}", short(&d.id)));
+                    e.log(format!(
+                        "Kept this computer's settings as the group's → snapshot {}",
+                        short(&d.id)
+                    ));
                 }
                 Keep::Theirs => {
                     e.apply(&vc, &l, None, Some(&s), false)?;
-                    e.log("Took the group's settings; this computer's are kept in a local backup".to_string());
+                    e.log("Took the group's settings; this computer's are kept in a local backup");
                 }
             }
             e.mark_resolved(&vc, &conf.mine)?;
@@ -346,7 +364,9 @@ impl Engine {
 
     pub fn restore(&mut self, folder: &str, settings_id: &str) -> Result<()> {
         let vc = self.vcfg(folder)?;
-        self.operation("Restoring a snapshot", folder, |e| e.restore_inner(&vc, settings_id))
+        self.operation("Restoring a snapshot", folder, |e| {
+            e.restore_inner(&vc, settings_id)
+        })
     }
 
     fn restore_inner(&mut self, vc: &VariantConfig, settings_id: &str) -> Result<()> {
@@ -361,11 +381,16 @@ impl Engine {
             .find(Kind::Settings, settings_id)
             .filter(|x| x.complete)
             .cloned()
-            .ok_or_else(|| SnapError::NotFound("That settings snapshot is not available.".into()))?;
+            .ok_or_else(|| {
+                SnapError::NotFound("That settings snapshot is not available.".into())
+            })?;
         let (cur_a, cur_s) = pair(&l);
-        let cur_a = cur_a.ok_or_else(|| SnapError::Refused("The group has no snapshot yet.".into()))?;
+        let cur_a =
+            cur_a.ok_or_else(|| SnapError::Refused("The group has no snapshot yet.".into()))?;
         if cur_s.as_ref().is_some_and(|c| c.desc.id == target.desc.id) {
-            return Err(SnapError::Refused("That is already the group's current state.".into()));
+            return Err(SnapError::Refused(
+                "That is already the group's current state.".into(),
+            ));
         }
         let link = match target.desc.addons.as_deref() {
             Some(id) => l
@@ -453,7 +478,12 @@ impl Engine {
         let Some(last) = st.backups.last().cloned() else {
             return Err(SnapError::Refused("There is nothing to undo.".into()));
         };
-        let ops: Vec<_> = st.backups.iter().filter(|b| b.op == last.op).cloned().collect();
+        let ops: Vec<_> = st
+            .backups
+            .iter()
+            .filter(|b| b.op == last.op)
+            .cloned()
+            .collect();
         let l = self.list(vc)?;
         let (cur_a, cur_s) = pair(&l);
         let new_op = format!(
@@ -468,10 +498,11 @@ impl Engine {
             let live = vc.live_dir(b.kind);
             let bk = backups.join(format!("{}-{}", b.op, b.kind.dir()));
             let displaced = backups.join(format!("{new_op}-{}", b.kind.dir()));
-            let r = std::fs::rename(&live, &displaced)
-                .and_then(|_| std::fs::rename(&bk, &live).inspect_err(|_| {
+            let r = std::fs::rename(&live, &displaced).and_then(|_| {
+                std::fs::rename(&bk, &live).inspect_err(|_| {
                     let _ = std::fs::rename(&displaced, &live);
-                }));
+                })
+            });
             if let Err(e) = r {
                 for k in done.iter().rev() {
                     let live = vc.live_dir(*k);
@@ -521,7 +552,7 @@ impl Engine {
         }
         self.trim_backups(vc, &mut st);
         self.set_vstate(&vc.folder, st)?;
-        self.log("Undid the last sync: the previous state is back; the group's state will not be applied again until it changes".to_string());
+        self.log("Undid the last sync: the previous state is back; the group's state will not be applied again until it changes");
         Ok(())
     }
 
@@ -546,7 +577,9 @@ impl Engine {
         let Ok(cfg) = self.cfg() else { return };
         let (na, ns) = (cfg.retention_addons.max(1), cfg.retention_settings.max(1));
         let Ok(store) = self.store(vc) else { return };
-        let Ok(l) = store.list(self.now()) else { return };
+        let Ok(l) = store.list(self.now()) else {
+            return;
+        };
         if l.newer_format || l.arriving {
             return;
         }
@@ -613,7 +646,9 @@ impl Engine {
             }
         }
         if deleted > 0 {
-            self.log(format!("Removed {deleted} old snapshots beyond the kept number"));
+            self.log(format!(
+                "Removed {deleted} old snapshots beyond the kept number"
+            ));
         }
     }
 
@@ -650,9 +685,10 @@ impl Engine {
                 is_current: cur_id.as_deref() == Some(x.desc.id.as_str()),
                 is_base: base_id.as_deref() == Some(x.desc.id.as_str()),
                 restorable: kind == Kind::Settings
-                    && x.desc.addons.as_deref().is_none_or(|a| {
-                        l.find(Kind::Addons, a).is_some_and(|y| y.complete)
-                    }),
+                    && x.desc
+                        .addons
+                        .as_deref()
+                        .is_none_or(|a| l.find(Kind::Addons, a).is_some_and(|y| y.complete)),
             })
             .collect();
         out.reverse();
@@ -663,4 +699,3 @@ impl Engine {
         self.hub.cancel.store(true, Ordering::Relaxed);
     }
 }
-

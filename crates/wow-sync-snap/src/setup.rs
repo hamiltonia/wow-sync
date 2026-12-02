@@ -90,7 +90,6 @@ pub struct FolderCheck {
     pub message: String,
 }
 
-
 use crate::error::SnapError;
 use crate::eval::{read_peers, removed_path, PeerFile, RemovedMarker};
 use crate::layout;
@@ -137,6 +136,15 @@ fn group_products(group_dir: &Path) -> BTreeMap<String, String> {
                         out.insert(folder.clone(), p);
                         break 'kinds;
                     }
+                }
+            }
+        }
+    }
+    for (p, rm) in read_peers(group_dir) {
+        if rm.is_none() {
+            for (folder, pv) in p.variants {
+                if !pv.product.is_empty() {
+                    out.entry(folder).or_insert(pv.product);
                 }
             }
         }
@@ -242,9 +250,10 @@ impl Setup {
     /// Validates a version folder (read-only) and says what confirming it would involve.
     pub fn preview_variant(install_root: &Path, folder: &str) -> VariantPreview {
         let verdict = variant::verdict(install_root, folder);
-        let addon_folders = std::fs::read_dir(install_root.join(folder).join("Interface").join("AddOns"))
-            .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).count() as u32)
-            .unwrap_or(0);
+        let addon_folders =
+            std::fs::read_dir(install_root.join(folder).join("Interface").join("AddOns"))
+                .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).count() as u32)
+                .unwrap_or(0);
         let disclosures = vec![
             "Syncs this version's add-ons (Interface\\AddOns) and account settings (WTF\\Account).".to_string(),
             "Does not sync Config.wtf, caches, .bak or .old files, other versions or other accounts.".to_string(),
@@ -291,9 +300,17 @@ impl Setup {
             products.dedup();
             out.push(GroupListing {
                 group,
-                computers: peers.iter().filter(|(_, r)| r.is_none()).map(|(p, _)| p.name.clone()).collect(),
+                computers: peers
+                    .iter()
+                    .filter(|(_, r)| r.is_none())
+                    .map(|(p, _)| p.name.clone())
+                    .collect(),
                 products,
-                removed: peers.iter().filter(|(_, r)| r.is_some()).map(|(p, _)| p.name.clone()).collect(),
+                removed: peers
+                    .iter()
+                    .filter(|(_, r)| r.is_some())
+                    .map(|(p, _)| p.name.clone())
+                    .collect(),
             });
         }
         out.sort_by(|a, b| a.group.cmp(&b.group));
@@ -344,7 +361,9 @@ impl Setup {
             GroupChoice::Join { group } => {
                 let dir = layout::group_dir(dropbox, group);
                 if !dir.is_dir() || layout::safe_folder_name(group) != *group {
-                    return Err(SnapError::NotFound(format!("There is no group named {group}.")));
+                    return Err(SnapError::NotFound(format!(
+                        "There is no group named {group}."
+                    )));
                 }
                 let products = group_products(&dir);
                 for v in variants {
@@ -359,7 +378,10 @@ impl Setup {
                 }
                 for (p, rm) in read_peers(&dir) {
                     let same_computer = current.is_some_and(|(_, k)| k == p.key);
-                    if rm.is_none() && !same_computer && (p.key == key || p.name.eq_ignore_ascii_case(name)) {
+                    if rm.is_none()
+                        && !same_computer
+                        && (p.key == key || p.name.eq_ignore_ascii_case(name))
+                    {
                         return refuse(format!(
                             "A computer named {name} is already in this group. Choose a different computer name."
                         ));
@@ -381,7 +403,19 @@ impl Setup {
             name: c.computer_name.clone(),
             enrolled_unix_ms: c.enrolled_unix_ms,
             updated_unix_ms: now_ms(),
-            variants: Default::default(),
+            variants: c
+                .variants
+                .iter()
+                .map(|v| {
+                    (
+                        v.folder.clone(),
+                        crate::eval::PeerVariant {
+                            product: v.product.clone(),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect(),
         };
         write_atomic(
             &crate::eval::peer_path(&group, &c.computer_key),
@@ -403,7 +437,9 @@ impl Setup {
     /// differs from the group's, or a missing confirmation for an unfamiliar version.
     pub fn enroll(&self, req: EnrollRequest) -> Result<ComputerInfo> {
         if self.config().is_some() {
-            return refuse("This computer is already set up. Switch group or add a game version instead.");
+            return refuse(
+                "This computer is already set up. Switch group or add a game version instead.",
+            );
         }
         let name = req.computer_name.trim().to_string();
         if name.is_empty() {
@@ -411,7 +447,14 @@ impl Setup {
         }
         let key = crate::desc::computer_key(&name);
         let v = self.make_variant(&req.install_root, &req.folder, req.confirmation.as_ref())?;
-        let group = Self::resolve_group(&req.dropbox, &req.group, std::slice::from_ref(&v), &name, &key, None)?;
+        let group = Self::resolve_group(
+            &req.dropbox,
+            &req.group,
+            std::slice::from_ref(&v),
+            &name,
+            &key,
+            None,
+        )?;
         let gdir = layout::group_dir(&req.dropbox, &group);
         let c = Config {
             schema: state::CONFIG_SCHEMA,
@@ -442,7 +485,8 @@ impl Setup {
             return refuse("That game version is already set up.");
         }
         if c.variants.first().is_some_and(|f| {
-            f.install_root.to_string_lossy().to_lowercase() != install_root.to_string_lossy().to_lowercase()
+            f.install_root.to_string_lossy().to_lowercase()
+                != install_root.to_string_lossy().to_lowercase()
         }) {
             return refuse("Add game versions from the same installation as the first one.");
         }
@@ -467,7 +511,7 @@ impl Setup {
         let Some((det, _)) = crate::discover::install_from_choice(chosen) else {
             return refuse("That folder is not a World of Warcraft installation.");
         };
-        if !det.variants.iter().any(|f| *f == v.folder) {
+        if !det.variants.contains(&v.folder) {
             return refuse(format!("That installation has no {} folder.", v.folder));
         }
         let verdict = variant::verdict(&det.root, &v.folder);
@@ -477,7 +521,9 @@ impl Setup {
     }
 
     pub fn check_wow_folder(&self, variant: &str, chosen: &Path) -> FolderCheck {
-        let r = self.load().and_then(|c| self.check_wow(&c, variant, chosen));
+        let r = self
+            .load()
+            .and_then(|c| self.check_wow(&c, variant, chosen));
         match r {
             Ok(_) => FolderCheck {
                 ok: true,
@@ -494,7 +540,11 @@ impl Setup {
     pub fn change_wow_folder(&self, variant: &str, chosen: &Path) -> Result<()> {
         let mut c = self.load()?;
         let root = self.check_wow(&c, variant, chosen)?;
-        if let Some(v) = c.variants.iter_mut().find(|v| v.folder.eq_ignore_ascii_case(variant)) {
+        if let Some(v) = c
+            .variants
+            .iter_mut()
+            .find(|v| v.folder.eq_ignore_ascii_case(variant))
+        {
             v.install_root = root;
         }
         state::save_config(&self.state_dir, &c)
@@ -506,7 +556,10 @@ impl Setup {
                 return refuse("That folder does not exist.");
             }
             if !layout::group_dir(chosen, &c.group).is_dir() {
-                return refuse(format!("There is no WoW Sync group named {} in that folder.", c.group));
+                return refuse(format!(
+                    "There is no WoW Sync group named {} in that folder.",
+                    c.group
+                ));
             }
             Ok(())
         });
@@ -583,7 +636,9 @@ impl Setup {
         let (peer, _) = read_peers(&gdir)
             .into_iter()
             .find(|(p, r)| r.is_none() && p.name.eq_ignore_ascii_case(name.trim()))
-            .ok_or_else(|| SnapError::NotFound(format!("No computer named {name} is in this group.")))?;
+            .ok_or_else(|| {
+                SnapError::NotFound(format!("No computer named {name} is in this group."))
+            })?;
         Self::put_marker(&gdir, &peer.key, &peer.name, peer.enrolled_unix_ms)?;
         if peer.key == c.computer_key {
             for v in &c.variants {

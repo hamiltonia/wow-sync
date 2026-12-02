@@ -2193,3 +2193,63 @@ tests = [
 ]
 
 # <<< section: R12-app
+
+# >>> section: R13-engine
+[[case]]
+id = "R13-engine:archive-guard-and-integrity"
+tier = "offline"
+tests = [
+    "archive::tests::snap_guard_rejects_unsafe_names",
+    "archive::tests::snap_create_fails_when_a_file_changes_while_saving",
+    "archive::tests::snap_settings_extract_skips_excluded_names",
+    "archive::tests::snap_archive_round_trips_and_is_deterministic",
+    "archive::tests::snap_extract_of_truncated_archive_fails",
+    "archive::tests::snap_extract_rejects_links_traversal_and_surplus",
+]
+
+[[case]]
+id = "R13-engine:scenarios-1-to-8"
+tier = "offline"
+tests = [
+    "snap_scenario1_save_addons_then_peer_applies_both_kinds",
+    "snap_scenario2_settings_publish_when_wow_closes_and_peer_applies",
+    "snap_scenario3_keep_mine_publishes_this_computers_settings",
+    "snap_scenario3_offline_settings_conflict_keeps_both_and_asks",
+    "snap_scenario4_restore_reaches_offline_peer",
+    "snap_scenario4_offline_peer_with_the_bad_release_is_pulled_back",
+    "snap_scenario5_unsaved_addons_prompt_before_replacing",
+    "snap_scenario5_save_mine_makes_the_laptop_the_group",
+    "snap_scenario6_nothing_applied_while_wow_runs",
+    "snap_scenario7_partial_archive_is_not_applied_until_complete_and_matching",
+    "snap_scenario7_archive_without_description_is_ignored",
+    "snap_scenario8_v04_upgrade_keeps_group_and_leaves_v04_data_alone",
+]
+
+[[case]]
+id = "R13-engine:safety-and-lifecycle"
+tier = "offline"
+tests = [
+    "snap_failed_extract_leaves_live_folders_unchanged",
+    "snap_wow_starting_just_before_the_swap_leaves_live_unchanged",
+    "snap_prune_keeps_linked_addons_and_conflict_snapshots",
+    "snap_undo_last_sync_restores_the_replaced_state_and_stays_undone",
+    "snap_undo_restore_returns_the_group_to_what_it_replaced",
+    "snap_quiet_check_changes_nothing_and_reports_nothing",
+    "snap_settings_exclusions_and_config_wtf_are_never_synced_or_touched",
+    "snap_retention_minimum_is_one",
+    "snap_save_refused_while_wow_runs_nothing_changed_and_no_snapshot_yet",
+    "snap_clean_save_after_peer_save_wins_and_older_save_is_reported_superseded",
+    "snap_unfamiliar_version_needs_confirmation_and_product_mismatch_is_refused",
+    "snap_joining_with_a_name_already_in_the_group_is_refused",
+    "snap_removed_computer_keeps_history_cannot_publish_until_reenrolled",
+    "snap_unused_computer_is_shown_stale_never_current",
+    "snap_service_runs_checks_in_the_background_and_stops_quickly_when_idle",
+]
+
+[[case]]
+id = "R13-engine:running-client-blocks-apply-and-save"
+tier = "native"
+tests = [
+    "snap_native_running_fake_client_blocks_apply_until_it_exits",
+]
+# <<< section: R13-engine

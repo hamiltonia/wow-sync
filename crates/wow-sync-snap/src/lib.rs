@@ -10,8 +10,8 @@ pub mod bpsv;
 pub mod desc;
 pub mod discover;
 pub mod engine;
-pub mod eval;
 pub mod error;
+pub mod eval;
 pub mod gate;
 pub mod layout;
 pub mod manifest;
@@ -19,8 +19,8 @@ pub mod ops;
 pub mod service;
 pub mod setup;
 pub mod state;
-pub mod store;
 pub mod status;
+pub mod store;
 pub mod util;
 pub mod variant;
 
@@ -34,4 +34,3 @@ pub use setup::{
 };
 pub use status::*;
 pub use variant::GuidedConfirmation;
-

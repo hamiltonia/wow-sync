@@ -177,8 +177,10 @@ impl Engine {
         self.removed = false;
         if let Some(c) = &self.cfg {
             for v in &c.variants {
-                self.vs
-                    .insert(v.folder.clone(), state::load_vstate(&self.state_dir, &v.folder)?);
+                self.vs.insert(
+                    v.folder.clone(),
+                    state::load_vstate(&self.state_dir, &v.folder)?,
+                );
                 self.cache.insert(
                     v.folder.clone(),
                     VCache {
@@ -275,12 +277,7 @@ impl Engine {
         self.require_closed(vc)
     }
 
-    pub(crate) fn ticker(
-        &self,
-        folder: &str,
-        kind: Kind,
-        phase: Phase,
-    ) -> impl FnMut(u64, u64) {
+    pub(crate) fn ticker(&self, folder: &str, kind: Kind, phase: Phase) -> impl FnMut(u64, u64) {
         let hub = self.hub.clone();
         let folder = folder.to_string();
         let mut last: Option<Instant> = None;
@@ -535,6 +532,7 @@ impl Engine {
             Ok(_) => {
                 if let Some(v) = self.views.get_mut(folder) {
                     v.last_error = None;
+                    v.prompt = None;
                 }
             }
         }
@@ -565,7 +563,17 @@ impl Engine {
             return Ok(());
         }
         for t in &targets {
-            if self.cache.get(&folder).is_some_and(|c| c.bad.contains(&t.desc.archive)) {
+            let p = store.archive_path(t.desc.kind, &t.desc.archive);
+            // A file that changed since it failed (Dropbox finished delivering) is checked again.
+            let key = std::fs::metadata(&p).map_or_else(
+                |_| t.desc.archive.clone(),
+                |m| format!("{}|{}|{:?}", t.desc.archive, m.len(), m.modified().ok()),
+            );
+            if self
+                .cache
+                .get(&folder)
+                .is_some_and(|c| c.bad.contains(&key))
+            {
                 return Err(SnapError::Corrupt(format!(
                     "The {} snapshot {} did not pass its check earlier and was not applied.",
                     t.desc.kind.word(),
@@ -574,11 +582,10 @@ impl Engine {
             }
             self.set_activity(&folder, Activity::Verifying);
             let mut tick = self.ticker(&folder, t.desc.kind, Phase::Verifying);
-            let p = store.archive_path(t.desc.kind, &t.desc.archive);
             let h = archive::hash_file(&p, &self.hub.cancel, &mut tick)?;
             if h != t.desc.sha256 {
                 if let Some(c) = self.cache.get_mut(&folder) {
-                    c.bad.insert(t.desc.archive.clone());
+                    c.bad.insert(key);
                 }
                 return Err(SnapError::Corrupt(format!(
                     "The {} snapshot {} does not match its check value; nothing was applied.",
@@ -600,7 +607,11 @@ impl Engine {
             }
         }
 
-        let op = format!("{}-{}", crate::util::compact_utc(self.now() / 1000), random_hex(2));
+        let op = format!(
+            "{}-{}",
+            crate::util::compact_utc(self.now() / 1000),
+            random_hex(2)
+        );
         let work = vc.work_dir();
         let staging = work.join(format!("staging-{op}"));
         clean_staging(&work);
@@ -757,13 +768,18 @@ impl Engine {
 
     pub(crate) fn trim_backups(&self, vc: &VariantConfig, vs: &mut VState) {
         for kind in [Kind::Addons, Kind::Settings] {
-            let of_kind: Vec<Backup> = vs.backups.iter().filter(|b| b.kind == kind).cloned().collect();
+            let of_kind: Vec<Backup> = vs
+                .backups
+                .iter()
+                .filter(|b| b.kind == kind)
+                .cloned()
+                .collect();
             if of_kind.len() > KEEP_BACKUPS {
                 for old in &of_kind[..of_kind.len() - KEEP_BACKUPS] {
-                    let dir = vc
-                        .work_dir()
-                        .join("backups")
-                        .join(format!("{}-{}", old.op, kind.dir()));
+                    let dir =
+                        vc.work_dir()
+                            .join("backups")
+                            .join(format!("{}-{}", old.op, kind.dir()));
                     let _ = std::fs::remove_dir_all(dir);
                     let _ = std::fs::remove_file(state::backup_manifest_path(
                         &self.state_dir,
@@ -838,7 +854,5 @@ fn carry_dir_excluded(live: &Path, target: &Path, any: &mut bool) -> Result<()> 
     Ok(())
 }
 
-pub use top_folders as top_folder_count;
 pub use short as short_id;
-
-
+pub use top_folders as top_folder_count;
