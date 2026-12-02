@@ -209,6 +209,24 @@ Answers from an interactive review session with the orchestrator.
   with this decision. It includes publishing a `v0.2.0` GitHub pre-release
   after its gates pass.
 
+### D-37: Run-013 extension and incident cleanup (2026-12-02)
+
+- **Owner direction (2026-12-02):** "Proceed with the rest of the work",
+  given after OD-7 and OD-8 were presented with recommendations. Also, on
+  the disk cleanup: "do the cleanup work".
+- **Taken as approving the recommendations:**
+  - **OD-8:** one more worker launch (13), a short independent re-check of
+    H1 and H4 on the dispatch artifact. If it passes, tag the `v0.5.0`
+    pre-release. H2 and H3 are accepted with the reasons recorded in OD-8.
+    The 15,000 AIU ceiling is unchanged.
+  - **OD-7:** delete the two incident files. They are
+    `D:\Dropbox\WoW Sync\WoW Sync\` (one 282-byte status file) and
+    `%LOCALAPPDATA%\WoWSync\state\snap-config.json` (792 bytes). Both were
+    created only by the 03:17:44 UTC launch.
+- **Disk cleanup done:** the orchestrator deleted `D:\WoWSyncLab` (273 GB of
+  worker labs) and ran `cargo clean`. Workers must now delete their own lab
+  before finishing (COMMON.md).
+
 ### D-36: Run-013 approved (2026-12-01)
 
 - **Owner direction (2026-12-01):** "approve run-013", given after
