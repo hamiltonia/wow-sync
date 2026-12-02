@@ -48,3 +48,15 @@ Role: verification, gpt-6.1-sol. Read [COMMON.md](COMMON.md),
 
 Report PASS, FAIL, BLOCKED or NOT RUN for each item, with what you
 observed. Number findings G1, G2, … with a severity.
+
+## Added after R13-fix2
+
+10. **A-17 and A-25** (no automated test): check them as written in
+    `ACCEPTANCE.md`, or report BLOCKED with the reason.
+11. **Screens not yet seen:** the v0.4 removal confirmation names the
+    folder, the v0.4 groups and their sizes, and warns that v0.4.1
+    computers stop syncing (F10); Settings shows the size of the `.wowsync`
+    work folder (F12); after a save replaces unshared settings, how the
+    user is told to restore them (A-14).
+12. **F2:** emptying `WTF\Account` on one lab computer shows a problem and
+    publishes nothing.
