@@ -201,7 +201,26 @@ pub struct Args {
     pub start_hidden: bool,
     pub hide_after: Option<u64>,
     pub dev: bool,
+    /// Any of --dev, --install, --state or --provider: real game, Dropbox and state are never read.
+    pub lab: bool,
+    /// Why the lab fixture could not be enrolled, if it could not.
+    pub lab_error: Option<String>,
     pub computer_name: String,
+}
+
+/// The first-run look for a game and Dropbox. A lab launch never calls `discover`.
+fn lookup_for_setup(
+    lab: bool,
+    lab_error: Option<&str>,
+    discover: impl FnOnce() -> Result<Payload, SnapError>,
+) -> Result<Payload, SnapError> {
+    if lab {
+        let why = lab_error.map(|e| format!(" ({e})")).unwrap_or_default();
+        return Err(SnapError::Refused(format!(
+            "The test folders could not be used{why}. Developer mode does not search for the real game or Dropbox."
+        )));
+    }
+    discover()
 }
 
 #[derive(Default)]
@@ -232,6 +251,8 @@ pub struct Shell {
     status_polled: Instant,
     pub info: Option<ComputerInfo>,
     pub args_dev: bool,
+    lab: bool,
+    lab_error: Option<String>,
     pub computer_name: String,
     pub state_dir: PathBuf,
     pub page: Page,
@@ -390,6 +411,8 @@ impl Shell {
             status_polled: Instant::now(),
             info,
             args_dev: args.dev,
+            lab: args.lab,
+            lab_error: args.lab_error,
             computer_name: args.computer_name,
             state_dir,
             page: args.page.unwrap_or(Page::Overview),
@@ -1328,29 +1351,32 @@ impl Shell {
     pub fn start_setup(&mut self, _cx: &mut Context<Self>) {
         self.setup.started = true;
         self.setup.looking = true;
-        self.cmd("Look for the game", |_, _| {
-            let found = Setup::discover_wow();
-            log(&format!(
-                "searching local fixed drives: {}",
-                found.drives.iter().collect::<String>()
-            ));
-            for p in &found.probes {
+        let (lab, lab_error) = (self.lab, self.lab_error.clone());
+        self.cmd("Look for the game", move |_, _| {
+            lookup_for_setup(lab, lab_error.as_deref(), || {
+                let found = Setup::discover_wow();
                 log(&format!(
-                    "probe [{}] {}: {}",
-                    p.source,
-                    p.path.display(),
-                    p.result.word()
+                    "searching local fixed drives: {}",
+                    found.drives.iter().collect::<String>()
                 ));
-            }
-            let mut installs = Vec::new();
-            for d in &found.installs {
-                for v in &d.variants {
-                    installs.push((d.root.clone(), v.clone()));
+                for p in &found.probes {
+                    log(&format!(
+                        "probe [{}] {}: {}",
+                        p.source,
+                        p.path.display(),
+                        p.result.word()
+                    ));
                 }
-            }
-            Ok(Payload::Discovery {
-                installs,
-                dropbox: Setup::find_dropbox(),
+                let mut installs = Vec::new();
+                for d in &found.installs {
+                    for v in &d.variants {
+                        installs.push((d.root.clone(), v.clone()));
+                    }
+                }
+                Ok(Payload::Discovery {
+                    installs,
+                    dropbox: Setup::find_dropbox(),
+                })
             })
         });
     }
@@ -2319,6 +2345,29 @@ mod tests {
             assert!(!l.contains('(') && !l.contains('3'), "{l}");
         }
         assert_eq!(act_label(&acts[0]), "SaveAsk");
+    }
+
+    #[test]
+    fn r13fix5_h1_a_lab_launch_never_calls_real_discovery_and_shows_why_it_stopped() {
+        let r = lookup_for_setup(true, Some("This folder has no .flavor.info"), || {
+            panic!("real discovery must not run in a lab launch")
+        });
+        let e = match r {
+            Err(e) => e,
+            Ok(_) => panic!("a lab launch ends in the error"),
+        }
+        .to_string();
+        assert!(e.contains(".flavor.info"), "{e}");
+        assert!(
+            e.contains("does not search for the real game or Dropbox"),
+            "{e}"
+        );
+        let ran = std::cell::Cell::new(false);
+        let _ = lookup_for_setup(false, None, || {
+            ran.set(true);
+            Ok(Payload::Note(String::new()))
+        });
+        assert!(ran.get(), "an ordinary launch still looks for the game");
     }
 
     #[test]

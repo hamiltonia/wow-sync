@@ -48,7 +48,7 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// `2 Dec 03:41` for a Unix time in milliseconds at a local offset in minutes.
+/// `2 Dec 03:41:07` for a Unix time in milliseconds at a local offset in minutes.
 pub fn local_stamp(ms: i64, offset_min: i32) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -57,14 +57,15 @@ pub fn local_stamp(ms: i64, offset_min: i32) -> String {
     let (_, m, d) = civil_from_days(secs.div_euclid(86_400));
     let t = secs.rem_euclid(86_400);
     format!(
-        "{d} {} {:02}:{:02}",
+        "{d} {} {:02}:{:02}:{:02}",
         MONTHS[(m - 1) as usize],
         t / 3600,
-        (t / 60) % 60
+        (t / 60) % 60,
+        t % 60
     )
 }
 
-/// How a snapshot is named everywhere a person sees it: `settings from LENOVOFISH, 2 Dec 03:41`.
+/// How a snapshot is named everywhere a person sees it: `settings from LENOVOFISH, 2 Dec 03:41:07`.
 pub fn snapshot_name(
     kind: crate::desc::Kind,
     computer: &str,
@@ -182,6 +183,15 @@ mod tests {
         assert_eq!(parse_compact_utc(&compact_utc(t)), Some(t));
         assert_eq!(parse_compact_utc("20261301T000000Z"), None);
         assert_eq!(parse_compact_utc("2026"), None);
+    }
+
+    #[test]
+    fn r13fix5_h4_local_stamp_includes_seconds() {
+        assert_ne!(
+            local_stamp(1_764_646_860_000, 0),
+            local_stamp(1_764_646_861_000, 0)
+        );
+        assert_eq!(local_stamp(1_764_646_861_000, 120), "2 Dec 05:41:01");
     }
 
     #[test]
