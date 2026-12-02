@@ -23,7 +23,7 @@ with the defaults Q13-1 to Q13-6. Read AGENTS.md first.
 ## Paths
 
 - Evidence: `docs/runs/run-013/evidence/<ID>.md` in your worktree.
-- Labs: `D:\WoWSyncLab\<ID>\`.
+- Labs: `D:\WoWSyncLab\<ID>\`. Before you finish, delete your whole lab folder (copy any small file you cite into your evidence first) and report its size as 0. The orchestrator checks this before merging; on 2026-12-02 leftover labs had grown to 273 GB and filled drive D:.
 - Commit prefix: `run013(<ID>):`.
 
 ## Owner-size data (read-only source)
