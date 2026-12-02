@@ -95,3 +95,22 @@ created, in your real Dropbox (by name and size only, 03:17:44 UTC):
 config. **Your choice:** delete `D:\Dropbox\WoW Sync\WoW Sync` (recommended;
 it holds only that one status file) and the `snap-config.json`, or leave
 them for the repair.
+
+## OD-8 (needs your decision): v0.5.0 release held after R13-fix5
+
+- R13-check2 (independent, on the dispatch artifact) passed G1–G5, the
+  upgrade, memory (≤ 50.3 MiB), Quit (0.5–1.9 s during a save or apply) and
+  scenarios 1–8. It held the release for H1–H4.
+- **H1 and H4 fixed** in R13-fix5 (6741007): a test launch never falls back to
+  your real WoW or Dropbox; snapshot names include seconds. Unit-tested only;
+  no independent check yet, because all 12 approved launches are used.
+- **H2, proposed to accept:** two directory timestamps in your real
+  `WoW\Data\config` and `Data\indices` changed during the check window. The
+  app has no code that writes under `Data`, and the new times fall before the
+  check's baseline listing, which points to Battle.net. Not attributed.
+- **H3, proposed to accept:** "check timing is logged only with --dev" could
+  not be observed without breaking the "always --dev" safety rule; a unit
+  test covers it.
+- **Options:** (a) approve one more launch for a short independent re-check of
+  H1/H4, then release (recommended); (b) release now as a pre-release;
+  (c) hold.

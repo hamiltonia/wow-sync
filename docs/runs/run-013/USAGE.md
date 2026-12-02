@@ -15,3 +15,4 @@ workers).
 - After R13-check, R13-fix4 started: 77,289.8 AIU cumulative (run-013 so far: 3,888.9 AIU, orchestrator session measure; 10 of 12 worker launches used).
 - After R13-fix4 merged, R13-check2 started: see the next entry for AIU (11 of 12 worker launches used).
 - After R13-check2 (HOLD), paused for owner: 78,144.0 AIU cumulative (run-013: 4,743.1 AIU, orchestrator-session measure; 11 of 12 worker launches).
+- After R13-fix5 merged, paused for owner (OD-8): 12 of 12 worker launches used.

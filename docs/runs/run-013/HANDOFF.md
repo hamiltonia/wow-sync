@@ -24,4 +24,4 @@ Status: **approved (D-36, 2026-12-01). In progress.**
 | R13-fix4 | merged (19da476); both tiers pass; G4 hardened but not reproduced | removed |
 | R13-check2 | merged: HOLD. G1–G5 fixed (Quit 0.5–1.9 s, retention exact, upgrade path correct, memory ≤ 50.3 MiB, scenarios 1–8 pass). H1 high: invalid `--dev` lab fixture falls back to real WoW/Dropbox discovery (read only). H2: two real `WoW\Data` directory mtimes changed; not attributed to the app, which never writes to `Data`. H3: non-dev quiet timing not run (rule). H4 medium: same-minute snapshot names identical. **Paused for owner: 11 of 12 launches used.** | removed |
 
-| R13-fix5 | running (H1, H4; launch 12 of 12). Release held: no independent re-check launch left; owner decision needed. H2/H3 proposed accepted with reasons (see check2 row). |  |
+| R13-fix5 | merged (6741007), both tiers pass; unit-tested only (launch 12 of 12). Release held: no independent re-check launch left; owner decision needed. H2/H3 proposed accepted with reasons (see check2 row). |  |
