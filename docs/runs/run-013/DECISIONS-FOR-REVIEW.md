@@ -22,3 +22,22 @@ the reason.
   once (659 s against 60 s) and not proven.
 - **Storage:** about 9.7 GB per variant in Dropbox with the default 3
   add-ons snapshots. Lowering add-ons retention reduces it.
+
+## OD-2: idle checks poll every 60 s; no file watcher
+
+- **Choice:** the engine walks file sizes and mtimes every 60 s and when WoW
+  closes, instead of also reacting to file-watch events (Q13-2 said "plus
+  file-watch events").
+- **Why:** a walk costs about 0.01 s (0.07 s forced) on the owner-size lab,
+  so a watcher adds complexity for at most 60 s of delay on a change that
+  only matters after WoW closes. **Check now** forces a walk.
+- **Alternative:** add a debounced watcher later if the 60 s delay is felt.
+
+## OD-3: the first Save on freshly written add-ons is slow (open)
+
+- **Observed:** 486–524 s for the 3.75 GB lab right after copying it; 16 s on
+  later saves. The engine is not the cause; Defender scanning new files is
+  the likely one (not proven).
+- **Plan:** R13-app shows real progress during a save; R13-check measures it
+  on the dispatch artifact. Reading files in parallel is a possible later
+  fix, not part of v0.5.0 unless R13-check shows the normal case is slow.
