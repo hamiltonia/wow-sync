@@ -41,3 +41,18 @@ the reason.
 - **Plan:** R13-app shows real progress during a save; R13-check measures it
   on the dispatch artifact. Reading files in parallel is a possible later
   fix, not part of v0.5.0 unless R13-check shows the normal case is slow.
+
+## OD-4: features dropped with the old engine (v0.5.0)
+
+- **Dropped:** notification on/off toggles and the diagnostics export (both
+  lived in the deleted runtime). The Log page and the log file remain.
+- **Why:** SPEC v2 does not require them, and rebuilding them would delay
+  v0.5.0. Ask if you want either back.
+
+## OD-5: retired required cases are audited
+
+- R13-app retired 140 required cases with the deleted crates. Two of them
+  (R-02 variant identity and A-46 unfamiliar-client enrollment) protect
+  behaviour SPEC v2 keeps, and the engine copied that code without its
+  tests. R13-fix1 restores those tests and checks every other retired case
+  against SPEC v2.
