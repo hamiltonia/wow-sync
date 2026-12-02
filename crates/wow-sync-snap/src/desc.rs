@@ -83,6 +83,10 @@ pub struct SnapshotDesc {
     /// Conflict copy: the user has chosen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resolved: bool,
+    /// When another snapshot last referred to this one's archive; prune keeps it for an hour
+    /// while that reference reaches other computers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referenced_unix_ms: Option<i64>,
 }
 
 impl SnapshotDesc {

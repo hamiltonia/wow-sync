@@ -30,6 +30,10 @@ pub struct Hub {
     pub progress: ProgressSink,
     /// What the running operation is, in words (for `stop`).
     pub running: Mutex<Option<String>>,
+    /// `--dev` only: log how long a quiet check took (never in normal runs, A-50).
+    pub dev_timing: AtomicBool,
+    /// Operations begun so far; a check that begins none was quiet.
+    pub ops_started: std::sync::atomic::AtomicU64,
 }
 
 impl Hub {
@@ -41,6 +45,8 @@ impl Hub {
             log,
             progress,
             running: Mutex::new(None),
+            dev_timing: AtomicBool::new(false),
+            ops_started: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -75,6 +81,13 @@ pub struct Engine {
     pub(crate) generation: u64,
     pub(crate) idle_ms: i64,
     pub(crate) status_file: Option<(String, i64)>,
+    /// Why an earlier setup could not be carried over (shown on the setup page).
+    pub(crate) upgrade_problem: Option<String>,
+    /// Minutes local time is ahead of UTC, for naming snapshots by local time.
+    pub offset_min: i32,
+    pub(crate) full_checks: u64,
+    /// Free bytes on the drive holding a folder; tests replace it.
+    pub space_probe: fn(&Path) -> Option<u64>,
     /// Test hook: stop dead (as a crash would) at the nth step of a folder swap.
     pub(crate) crash_at: Option<usize>,
     pub(crate) crash_steps: usize,
@@ -168,6 +181,10 @@ impl Engine {
             generation: 0,
             idle_ms: 60_000,
             status_file: None,
+            upgrade_problem: None,
+            offset_min: wow_sync_adapters::sysinfo::local_offset_minutes(),
+            space_probe: wow_sync_adapters::sysinfo::free_bytes,
+            full_checks: 0,
             crash_at: None,
             crash_steps: 0,
             crashed: false,
@@ -319,6 +336,18 @@ impl Engine {
 
     /// Re-reads configuration and local state (after setup changed them).
     pub fn reload(&mut self) -> Result<()> {
+        // An earlier version's setup is carried forward before anything reads the config.
+        self.upgrade_problem = match crate::setup::migrate_if_needed(&self.state_dir) {
+            Ok(true) => {
+                (self.hub.log)("Carried this computer's earlier setup over to this version.");
+                None
+            }
+            Ok(false) => None,
+            Err(why) => {
+                (self.hub.log)(&format!("Upgrade of the earlier setup failed: {why}"));
+                Some(why)
+            }
+        };
         self.cfg = match state::load_config(&self.state_dir) {
             Ok(c) => c,
             // An unreadable enrollment is offered as setup again instead of ending the program.
@@ -369,7 +398,41 @@ impl Engine {
         (self.hub.log)(s.as_ref());
     }
 
+    /// Refuses, before anything is written, when the drive holding `dir` lacks `need` bytes
+    /// plus a safety margin. An unreadable figure never blocks.
+    pub(crate) fn require_space(&self, dir: &Path, need: u64, what: &str) -> Result<()> {
+        const MARGIN: u64 = 256 * 1024 * 1024;
+        let mut probe = dir;
+        while !probe.exists() {
+            let Some(p) = probe.parent() else {
+                return Ok(());
+            };
+            probe = p;
+        }
+        let Some(free) = (self.space_probe)(probe) else {
+            return Ok(());
+        };
+        let want = need.saturating_add(MARGIN);
+        if free < want {
+            return Err(SnapError::Refused(format!(
+                "Not enough free disk space for {what}: about {} are needed and {} are free on the drive that holds {}. Free some space and try again; nothing was changed.",
+                human_bytes(want),
+                human_bytes(free),
+                probe.display()
+            )));
+        }
+        Ok(())
+    }
+
+    /// `settings from LENOVOFISH, 2 Dec 03:41`: how a snapshot is named in logs and lists.
+    pub(crate) fn name_of(&self, d: &SnapshotDesc) -> String {
+        crate::util::snapshot_name(d.kind, &d.computer_name, d.created_unix_ms, self.offset_min)
+    }
+
     pub(crate) fn begin_op(&self) {
+        self.hub
+            .ops_started
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !self.hub.stopping.load(Ordering::Relaxed) {
             self.hub.cancel.store(false, Ordering::Relaxed);
         }
@@ -530,6 +593,7 @@ impl Engine {
             role: meta.role,
             conflict_with: meta.conflict_with,
             resolved: false,
+            referenced_unix_ms: None,
         })
     }
 
@@ -544,6 +608,15 @@ impl Engine {
     ) -> Result<archive::ArchiveInfo> {
         let store = self.store(vc)?;
         store.ensure()?;
+        self.require_space(
+            &store.kind_dir(kind),
+            m.bytes() / 2,
+            if kind == Kind::Addons {
+                "saving add-ons"
+            } else {
+                "sharing settings"
+            },
+        )?;
         let tmp = store.tmp_archive_path(kind, id);
         self.set_activity(&vc.folder, Activity::Publishing);
         let mut tick = self.ticker(&vc.folder, kind, Phase::Publishing);
@@ -613,7 +686,9 @@ impl Engine {
         let d = self.make_desc(vc, src.kind, &id, &src.archive, &info, meta)?;
         // Touch the source so another computer's prune keeps it while this reference travels.
         let store = self.store(vc)?;
-        store.touch_desc(src)?;
+        let mut touched = src.clone();
+        touched.referenced_unix_ms = Some(self.now());
+        store.touch_desc(&touched)?;
         store.write_desc(&d)?;
         Ok(d)
     }
@@ -751,9 +826,8 @@ impl Engine {
                 .is_some_and(|c| c.bad.contains(&key))
             {
                 return Err(SnapError::Corrupt(format!(
-                    "The {} snapshot {} did not pass its check earlier and was not applied.",
-                    t.desc.kind.word(),
-                    short(&t.desc.id)
+                    "The {} did not pass its check earlier and was not applied.",
+                    self.name_of(&t.desc)
                 )));
             }
             self.set_activity(&folder, Activity::Verifying);
@@ -764,9 +838,8 @@ impl Engine {
                     c.bad.insert(key);
                 }
                 return Err(SnapError::Corrupt(format!(
-                    "The {} snapshot {} does not match its check value; nothing was applied.",
-                    t.desc.kind.word(),
-                    short(&t.desc.id)
+                    "The {} does not match its check value; nothing was applied.",
+                    self.name_of(&t.desc)
                 )));
             }
         }
@@ -777,8 +850,8 @@ impl Engine {
                 let link = self.vstate(&folder).addons_base.map(|b| b.id);
                 let d = self.publish_aside(vc, l, Role::Preserved, &m, link, None)?;
                 self.log(format!(
-                    "Kept this computer's unshared settings in the group's history ({})",
-                    short(&d.id)
+                    "Kept this computer's unshared settings in the group's history as {}",
+                    self.name_of(&d)
                 ));
             }
         }
@@ -789,6 +862,11 @@ impl Engine {
             random_hex(2)
         );
         let work = vc.work_dir();
+        self.require_space(
+            &work,
+            targets.iter().map(|t| t.desc.bytes).sum::<u64>(),
+            "applying the group's state",
+        )?;
         let staging = work.join(format!("staging-{op}"));
         clean_staging(&work);
         let result = self.extract_all(vc, &store, &targets, &staging);
@@ -925,10 +1003,8 @@ impl Engine {
                 }
             }
             self.log(format!(
-                "Applied {} snapshot {} from {}: {} files, {}",
-                kind.word(),
-                short(&t.desc.id),
-                t.desc.computer_name,
+                "Applied {}: {} files, {}",
+                self.name_of(&t.desc),
                 t.desc.files,
                 human_bytes(t.desc.bytes)
             ));

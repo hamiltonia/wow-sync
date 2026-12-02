@@ -24,6 +24,8 @@ pub struct ServiceOptions {
     pub poll_interval: Duration,
     /// How often add-on and settings folders are compared with their base (default 60 s).
     pub idle_interval: Duration,
+    /// `--dev`: log the duration of each quiet check. Off in normal runs.
+    pub dev_timing: bool,
 }
 
 impl ServiceOptions {
@@ -35,6 +37,7 @@ impl ServiceOptions {
             gate: None,
             poll_interval: Duration::from_secs(5),
             idle_interval: Duration::from_secs(60),
+            dev_timing: false,
         }
     }
 }
@@ -72,6 +75,7 @@ impl Service {
     /// Starts the background checks. Works (and reports `enrolled: false`) before setup.
     pub fn start(opts: ServiceOptions) -> Result<Service> {
         let hub = Hub::new(opts.log, opts.progress);
+        hub.dev_timing.store(opts.dev_timing, Ordering::Relaxed);
         let gate: Arc<dyn WowGate> = opts.gate.unwrap_or_else(|| Arc::new(SystemGate));
         let clock: Arc<dyn Fn() -> i64 + Send + Sync> =
             Arc::new(wow_sync_adapters::sysinfo::now_unix_ms);
@@ -173,6 +177,19 @@ impl Service {
     /// Asks the running operation to stop at its next safe point (not during a folder swap).
     pub fn cancel(&self) {
         self.shared.hub.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Quit was confirmed: stop the running work at its next file or chunk and start no more.
+    /// `resume` undoes it if the person keeps the program running.
+    pub fn request_stop(&self) {
+        self.shared.hub.stopping.store(true, Ordering::Relaxed);
+        self.shared.hub.cancel.store(true, Ordering::Relaxed);
+    }
+
+    pub fn resume(&self) {
+        self.shared.hub.stopping.store(false, Ordering::Relaxed);
+        self.shared.hub.cancel.store(false, Ordering::Relaxed);
+        self.poke();
     }
 
     /// Saves this computer's add-ons (and settings) as the group's new state. Game must be closed.

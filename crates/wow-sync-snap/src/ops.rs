@@ -1,7 +1,7 @@
 //! Commands: save, resolve, restore, undo, apply, retention, history, pruning.
 
 use crate::desc::{Kind, Role, SnapshotDesc};
-use crate::engine::{info_of, short_id as short, top_folder_count, Engine, Meta};
+use crate::engine::{info_of, top_folder_count, Engine, Meta};
 use crate::error::{io_at, Result, SnapError};
 use crate::state::{self, BaseRef, VariantConfig};
 use crate::status::*;
@@ -57,7 +57,7 @@ impl Engine {
         self.reconcile_conflict(vc, l)?;
         if self.vstate(&vc.folder).conflict.is_some() {
             return Err(SnapError::NeedsChoice(
-                "Choose what to do about the settings conflict first.".into(),
+                crate::messages::CONFLICT_FIRST.into(),
             ));
         }
         Ok(())
@@ -89,8 +89,7 @@ impl Engine {
             if let Some(lost) = self.settings_lost(vc, &l, &ms) {
                 self.report_settings_lost(&vc.folder, lost);
                 return Err(SnapError::NeedsChoice(
-                    "Your settings folder looks lost, so nothing was saved. Choose first: apply the group's settings to bring yours back, or share this computer's settings as they are."
-                        .into(),
+                    crate::messages::LOST_SAVE_REFUSED.into(),
                 ));
             }
         }
@@ -105,6 +104,10 @@ impl Engine {
         let a_id = self.next_id(&l)?;
         let s_id = self.next_id(&l)?;
         let store = self.store(vc)?;
+        // The archive is written beside the shared folder before anything is published; the
+        // compressed size is not known yet, so half the raw size is the working estimate.
+        let raw = ma.bytes() + if reuse.is_none() { ms.bytes() } else { 0 };
+        self.require_space(&store.kind_dir(Kind::Addons), raw / 2, "saving add-ons")?;
         let s_info = if reuse.is_none() {
             Some(self.stage(vc, Kind::Settings, &s_id, &ms)?)
         } else {
@@ -155,14 +158,14 @@ impl Engine {
         st.declined_settings = None;
         self.set_vstate(&vc.folder, st)?;
         self.log(format!(
-            "Saved add-ons: {} folders, {} → snapshot {}",
+            "Saved add-ons: {} folders, {} → {}",
             top_folder_count(&ma),
             human_bytes(a_desc.bytes),
-            short(&a_id)
+            self.name_of(&a_desc)
         ));
         self.log(format!(
-            "Saved settings with it → snapshot {}",
-            short(&s_desc.id)
+            "Saved settings with it → {}",
+            self.name_of(&s_desc)
         ));
         self.prune(vc);
         Ok(SaveReport {
@@ -196,9 +199,7 @@ impl Engine {
         let (dirty, m) = self.changed(vc, Kind::Settings)?;
         if dirty && m.files() > 0 && vs.settings_base.is_some() {
             self.record_settings_conflict(vc, l, &a, &s, &m)?;
-            return Err(SnapError::NeedsChoice(
-                "The group's settings changed too. Choose which settings to keep first.".into(),
-            ));
+            return Err(SnapError::NeedsChoice(crate::messages::KEEP_FIRST.into()));
         }
         self.apply(vc, l, None, Some(&s), false)
     }
@@ -257,10 +258,7 @@ impl Engine {
             if let Some(s) = &cur_s {
                 if s.desc.files == 0 && self.walk(vc, Kind::Settings)?.files() > 0 {
                     need_s = false;
-                    self.vm_problem(
-                        &vc.folder,
-                        "The group's settings are empty, so your settings here were left alone. Save add-ons to share yours with the group instead.",
-                    );
+                    self.vm_problem(&vc.folder, crate::messages::GROUP_SETTINGS_EMPTY);
                 }
             }
         }
@@ -345,7 +343,7 @@ impl Engine {
         self.set_vstate(&vc.folder, st)?;
         self.log(format!(
             "Settings changed here and in the group: kept this computer's copy as {} and asked which to keep",
-            short(&d.id)
+            self.name_of(&d)
         ));
         Ok(())
     }
@@ -430,8 +428,7 @@ impl Engine {
                 .is_none_or(|b| b.archive != a.desc.archive);
             if a_differs && e.changed(&vc, Kind::Addons)?.0 {
                 return Err(SnapError::NeedsChoice(
-                    "The add-ons here differ from the group's and are not saved. Save or discard them first."
-                        .into(),
+                    crate::messages::ADDONS_NOT_SAVED.into(),
                 ));
             }
             match keep {
@@ -441,8 +438,7 @@ impl Engine {
                         if let Some(lost) = e.settings_lost(&vc, &l, &m) {
                             e.report_settings_lost(&vc.folder, lost);
                             return Err(SnapError::NeedsChoice(
-                                "This computer's settings look lost, so they were not shared. Share them as they are to remove those files for every computer, or take the group's settings."
-                                    .into(),
+                                crate::messages::LOST_SHARE_REFUSED.into(),
                             ));
                         }
                     }
@@ -472,8 +468,8 @@ impl Engine {
                         Some(&m),
                     )?;
                     e.log(format!(
-                        "Kept this computer's settings as the group's → snapshot {}",
-                        short(&d.id)
+                        "Kept this computer's settings as the group's → {}",
+                        e.name_of(&d)
                     ));
                 }
                 Keep::Theirs => {
@@ -575,9 +571,9 @@ impl Engine {
         st.declined_settings = None;
         self.set_vstate(&vc.folder, st)?;
         self.log(format!(
-            "Restored the state of snapshot {} as new snapshot {}",
-            short(&target.desc.id),
-            short(&d.id)
+            "Restored the state of {} as {}",
+            self.name_of(&target.desc),
+            self.name_of(&d)
         ));
         let l = self.list(vc)?;
         self.apply_current_state(vc, &l, true, false)?;
@@ -733,7 +729,11 @@ impl Engine {
         c.retention_addons = addons;
         c.retention_settings = settings;
         state::save_config(&self.state_dir, &c)?;
+        let variants = c.variants.clone();
         self.cfg = Some(c);
+        for vc in &variants {
+            self.prune(vc);
+        }
         Ok(())
     }
 
@@ -778,6 +778,17 @@ impl Engine {
                 }
             }
         }
+        let now = self.now();
+        for (list, keep) in [(&l.settings, &mut keep_s), (&l.addons, &mut keep_a)] {
+            for x in list.iter() {
+                if x.desc
+                    .referenced_unix_ms
+                    .is_some_and(|t| now - t < crate::store::INFLIGHT_MS)
+                {
+                    keep.insert(x.desc.id.clone());
+                }
+            }
+        }
         for s in &l.settings {
             if keep_s.contains(&s.desc.id) {
                 if let Some(a) = &s.desc.addons {
@@ -795,7 +806,10 @@ impl Engine {
                 .filter(|x| {
                     x.complete
                         && !keep.contains(&x.desc.id)
-                        && self.now() - x.touched_ms >= crate::store::INFLIGHT_MS
+                        && !x
+                            .desc
+                            .referenced_unix_ms
+                            .is_some_and(|t| self.now() - t < crate::store::INFLIGHT_MS)
                 })
                 .collect();
             if gone.is_empty() {
@@ -843,25 +857,91 @@ impl Engine {
             Kind::Addons => vs.addons_base.as_ref().map(|b| b.id.clone()),
             Kind::Settings => vs.settings_base.as_ref().map(|b| b.id.clone()),
         };
-        let mut out: Vec<HistoryEntry> = l
+        let (na, ns) = self
+            .cfg()
+            .map(|c| (c.retention_addons.max(1), c.retention_settings.max(1)))
+            .unwrap_or((3, 5));
+        let n = if kind == Kind::Addons { na } else { ns };
+        // The newest `n` ordinary snapshots are within the kept count; anything else kept shows why.
+        let within: HashSet<&str> = l
             .of(kind)
             .iter()
-            .filter(|x| x.complete)
-            .map(|x| HistoryEntry {
-                info: info_of(&x.desc),
-                linked_addons: x.desc.addons.clone(),
-                restore_of: x.desc.restore_of.clone(),
-                protected_by_link: kind == Kind::Addons && linked.contains(x.desc.id.as_str()),
-                conflict: x.desc.unresolved_conflict(),
-                is_current: cur_id.as_deref() == Some(x.desc.id.as_str()),
-                is_base: base_id.as_deref() == Some(x.desc.id.as_str()),
-                restorable: kind == Kind::Settings
-                    && x.desc
+            .rev()
+            .filter(|x| x.complete && !x.desc.unresolved_conflict())
+            .take(n)
+            .map(|x| x.desc.id.as_str())
+            .collect();
+        let conflict_targets: HashSet<&str> = l
+            .settings
+            .iter()
+            .filter(|s| s.desc.unresolved_conflict())
+            .filter_map(|s| s.desc.conflict_with.as_deref())
+            .collect();
+        let over_current: Option<&str> = cur_s.and_then(|s| s.desc.restored_over.as_deref());
+        let now = self.now();
+        let mut out: Vec<HistoryEntry> =
+            l.of(kind)
+                .iter()
+                .filter(|x| x.complete)
+                .map(|x| {
+                    let id = x.desc.id.as_str();
+                    let is_current = cur_id.as_deref() == Some(id);
+                    let link_missing = x
+                        .desc
                         .addons
                         .as_deref()
-                        .is_none_or(|a| l.find(Kind::Addons, a).is_some_and(|y| y.complete)),
-            })
-            .collect();
+                        .is_none_or(|a| !l.find(Kind::Addons, a).is_some_and(|y| y.complete));
+                    let kept_reason = if x.desc.role == Role::Preserved && link_missing {
+                        Some(format!(
+                            "kept from {}, add-ons no longer available",
+                            x.desc.computer_name
+                        ))
+                    } else if x.desc.role == Role::Preserved {
+                        Some(format!(
+                            "kept from {} before a newer save replaced it",
+                            x.desc.computer_name
+                        ))
+                    } else if is_current || within.contains(id) {
+                        None
+                    } else if x.desc.unresolved_conflict() {
+                        Some("kept until you choose between the two settings".to_string())
+                    } else if conflict_targets.contains(id) {
+                        Some("kept: an unresolved conflict is about it".to_string())
+                    } else if kind == Kind::Addons && linked.contains(id) {
+                        Some("kept: settings that are kept go with it".to_string())
+                    } else if over_current == Some(id) {
+                        Some("kept: the settings before the latest restore".to_string())
+                    } else if x
+                        .desc
+                        .referenced_unix_ms
+                        .is_some_and(|t| now - t < crate::store::INFLIGHT_MS)
+                    {
+                        Some("kept for now: a newer snapshot refers to it".to_string())
+                    } else {
+                        Some("kept beyond the usual number".to_string())
+                    };
+                    HistoryEntry {
+                        info: info_of(&x.desc),
+                        linked_addons: x.desc.addons.clone(),
+                        linked_info: x
+                            .desc
+                            .addons
+                            .as_deref()
+                            .and_then(|a| l.find(Kind::Addons, a))
+                            .map(|y| info_of(&y.desc)),
+                        restore_of: x.desc.restore_of.clone(),
+                        protected_by_link: kind == Kind::Addons && linked.contains(id),
+                        conflict: x.desc.unresolved_conflict(),
+                        is_current,
+                        is_base: base_id.as_deref() == Some(id),
+                        restorable: kind == Kind::Settings
+                            && x.desc.addons.as_deref().is_none_or(|a| {
+                                l.find(Kind::Addons, a).is_some_and(|y| y.complete)
+                            }),
+                        kept_reason,
+                    }
+                })
+                .collect();
         out.reverse();
         Ok(out)
     }

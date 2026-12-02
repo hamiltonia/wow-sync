@@ -111,6 +111,74 @@ pub fn progress_line(v: &VariantStatus, p: Option<&ProgressEvent>) -> Option<Str
     })
 }
 
+/// Button labels that messages may name. `offered_actions` says which are on screen.
+#[cfg(test)]
+pub const ACT_SAVE_ADDONS: &str = "Save add-ons";
+pub const ACT_APPLY_GROUP_SETTINGS: &str = "Apply the group's settings";
+pub const ACT_SHARE_SETTINGS_AS_THEY_ARE: &str = "Share this computer's settings as they are";
+pub const ACT_USE_SHARED_ADDONS: &str = "Use the shared add-ons";
+pub const ACT_SAVE_MY_ADDONS: &str = "Save this computer's add-ons";
+pub const ACT_KEEP_GROUPS: &str = "Keep the group's settings";
+pub const ACT_KEEP_MINE: &str = "Keep this computer's settings";
+pub const ACT_APPLY_CHOICE: &str = "Apply this choice";
+#[cfg(test)]
+pub const ACT_UNDO_SYNC: &str = "Undo last sync";
+#[cfg(test)]
+pub const ACT_UNDO_RESTORE: &str = "Undo restore";
+
+/// The actions the window offers for one game version in its current state (see `pages.rs`).
+#[cfg(test)]
+pub fn offered_actions(v: &VariantStatus) -> Vec<&'static str> {
+    let mut a = vec![ACT_SAVE_ADDONS];
+    if v.settings_lost.is_some() {
+        a.push(ACT_APPLY_GROUP_SETTINGS);
+        a.push(ACT_SHARE_SETTINGS_AS_THEY_ARE);
+    }
+    match &v.prompt {
+        Some(Prompt::SettingsConflict { .. }) => {
+            a.extend([ACT_KEEP_GROUPS, ACT_KEEP_MINE, ACT_APPLY_CHOICE]);
+        }
+        Some(Prompt::UnsavedAddons { .. }) => {
+            a.extend([ACT_USE_SHARED_ADDONS, ACT_SAVE_MY_ADDONS]);
+        }
+        None => {}
+    }
+    if v.can_undo_sync {
+        a.push(ACT_UNDO_SYNC);
+    }
+    if v.can_undo_restore {
+        a.push(ACT_UNDO_RESTORE);
+    }
+    a
+}
+
+/// Action phrases a message names that are not offered: every imperative word (apply, share,
+/// save, restore, undo, keep, discard, take, use) must start one of the offered labels.
+#[cfg(test)]
+pub fn unoffered_actions(text: &str, offered: &[&str]) -> Vec<String> {
+    const VERBS: [&str; 9] = [
+        "apply", "share", "save", "restore", "undo", "keep", "discard", "take", "use",
+    ];
+    let lower = text.to_lowercase();
+    let mut bad = Vec::new();
+    let mut at = 0;
+    for w in lower.split(|c: char| !(c.is_alphanumeric() || c == '\'')) {
+        let start = lower[at..].find(w).map_or(at, |p| at + p);
+        at = start + w.len();
+        if w.is_empty() || !VERBS.contains(&w) {
+            continue;
+        }
+        let ok = offered
+            .iter()
+            .any(|l| lower[start..].starts_with(&l.to_lowercase()));
+        if !ok {
+            let tail: String = text.get(start..).unwrap_or("").chars().take(30).collect();
+            bad.push(tail);
+        }
+    }
+    bad
+}
+
 /// The confirmation before a deliberate large settings deletion is shared with the group.
 pub fn share_settings_question(removed: u64, now: u64, group: u64) -> String {
     format!(
@@ -302,14 +370,57 @@ pub fn fmt_age(now_ms: i64, then_ms: i64) -> String {
 }
 
 pub fn snapshot_line(now_ms: i64, i: &SnapshotInfo) -> String {
+    snapshot_line_at(
+        now_ms,
+        i,
+        wow_sync_adapters::sysinfo::local_offset_minutes(),
+    )
+}
+
+/// `settings from LENOVOFISH, 2 Dec 03:41 · 3 h ago · 1.2 MB · 4 files`: a snapshot named the
+/// same way in every list and message (kind, computer, local time).
+pub fn snapshot_line_at(now_ms: i64, i: &SnapshotInfo, offset_min: i32) -> String {
     format!(
-        "saved by {} · {} · {} · {} {}",
-        i.computer_name,
+        "{} · {} · {} · {} {}",
+        snapshot_name_at(i, offset_min),
         fmt_age(now_ms, i.created_unix_ms),
         fmt_size(i.size),
         i.files,
         if i.files == 1 { "file" } else { "files" }
     )
+}
+
+pub fn snapshot_name_at(i: &SnapshotInfo, offset_min: i32) -> String {
+    wow_sync_snap::util::snapshot_name(i.kind, &i.computer_name, i.created_unix_ms, offset_min)
+}
+
+/// A History row: the name, and a quieter line with the size, short id, links and why it is kept.
+pub fn history_row_text(now_ms: i64, h: &HistoryEntry, offset_min: i32) -> (String, String) {
+    let title = snapshot_name_at(&h.info, offset_min);
+    let mut detail = vec![format!(
+        "{} · {} {} · {}",
+        fmt_size(h.info.size),
+        h.info.files,
+        if h.info.files == 1 { "file" } else { "files" },
+        fmt_age(now_ms, h.info.created_unix_ms)
+    )];
+    if let Some(a) = &h.linked_info {
+        detail.push(format!("goes with {}", snapshot_name_at(a, offset_min)));
+    } else if h.linked_addons.is_some() {
+        detail.push("its add-ons are no longer kept".to_string());
+    }
+    let flags = history_flags(h);
+    if !flags.is_empty() {
+        detail.push(flags.join(", "));
+    }
+    if let Some(r) = &h.kept_reason {
+        detail.push(r.clone());
+    }
+    detail.push(format!(
+        "id {}",
+        wow_sync_snap::engine::short_id(&h.info.id)
+    ));
+    (title, detail.join(" · "))
 }
 
 /// A computer's row: never "current" when stale.
@@ -397,6 +508,7 @@ mod tests {
             group: "g".into(),
             variants: vs,
             removed_from_group: false,
+            ..Default::default()
         }
     }
 
@@ -635,6 +747,8 @@ mod tests {
             is_current: current,
             restorable,
             linked_addons: None,
+            linked_info: None,
+            kept_reason: None,
             restore_of: None,
             protected_by_link: false,
             conflict: false,
@@ -655,12 +769,107 @@ mod tests {
 
     #[test]
     fn a_snapshot_of_one_file_says_1_file() {
-        let one = snapshot_line(10_000, &snap(9_000));
+        let one = snapshot_line_at(10_000, &snap(9_000), 0);
         assert!(one.ends_with(" 1 file"), "{one}");
         let mut many = snap(9_000);
         many.files = 2;
-        assert!(snapshot_line(10_000, &many).ends_with(" 2 files"));
+        assert!(snapshot_line_at(10_000, &many, 0).ends_with(" 2 files"));
         many.files = 0;
-        assert!(snapshot_line(10_000, &many).ends_with(" 0 files"));
+        assert!(snapshot_line_at(10_000, &many, 0).ends_with(" 0 files"));
+    }
+
+    #[test]
+    fn r13fix4_g3_every_message_names_only_actions_that_are_on_screen() {
+        use wow_sync_snap::messages as m;
+        use wow_sync_snap::SettingsLost;
+        let lost = SettingsLost {
+            was: 40,
+            now: 0,
+            group: 40,
+        };
+        let lost_v = VariantStatus {
+            settings_lost: Some(lost),
+            ..v()
+        };
+        let conflict_v = VariantStatus {
+            prompt: Some(Prompt::SettingsConflict {
+                theirs: snap(1),
+                mine: snap(2),
+            }),
+            ..v()
+        };
+        let unsaved_v = VariantStatus {
+            prompt: Some(Prompt::UnsavedAddons { shared: snap(1) }),
+            ..v()
+        };
+        let cases: Vec<(&str, String, &VariantStatus)> = vec![
+            ("lost_text", wow_sync_snap::eval::lost_text(&lost), &lost_v),
+            ("LOST_SAVE_REFUSED", m::LOST_SAVE_REFUSED.into(), &lost_v),
+            ("LOST_SHARE_REFUSED", m::LOST_SHARE_REFUSED.into(), &lost_v),
+            ("ADDONS_NOT_SAVED", m::ADDONS_NOT_SAVED.into(), &conflict_v),
+            (
+                "GROUP_SETTINGS_EMPTY",
+                m::GROUP_SETTINGS_EMPTY.into(),
+                &unsaved_v,
+            ),
+            ("CONFLICT_FIRST", m::CONFLICT_FIRST.into(), &conflict_v),
+            ("KEEP_FIRST", m::KEEP_FIRST.into(), &conflict_v),
+        ];
+        for (name, text, state) in &cases {
+            let bad = unoffered_actions(text, &offered_actions(state));
+            assert!(
+                bad.is_empty(),
+                "{name} names an action not on screen: {bad:?}"
+            );
+        }
+        // The check itself refuses what the earlier wording named without a button.
+        let offered = offered_actions(&conflict_v);
+        assert!(!unoffered_actions("Save or discard them first.", &offered).is_empty());
+        assert!(!unoffered_actions("or take the group's settings.", &offered).is_empty());
+        assert!(!unoffered_actions("Share them as they are.", &offered).is_empty());
+        assert!(!unoffered_actions(
+            "Apply the group's settings to bring yours back.",
+            &offered_actions(&v())
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn r13fix4_g6_history_rows_name_a_snapshot_by_kind_computer_and_local_time() {
+        let mut s = snap(1_764_646_860_000); // 2 Dec 2025 03:41 UTC
+        s.computer_name = "LENOVOFISH".into();
+        s.kind = Kind::Settings;
+        let a = SnapshotInfo {
+            kind: Kind::Addons,
+            computer_name: "DESKTOP".into(),
+            created_unix_ms: 1_764_640_000_000,
+            id: "20251202T020640Z-desktop-ab12".into(),
+            ..snap(0)
+        };
+        let h = HistoryEntry {
+            info: s.clone(),
+            linked_addons: Some(a.id.clone()),
+            linked_info: Some(a.clone()),
+            restore_of: None,
+            protected_by_link: false,
+            conflict: false,
+            is_current: false,
+            is_base: false,
+            restorable: true,
+            kept_reason: Some("kept for now: a newer snapshot refers to it".into()),
+        };
+        let (title, detail) = history_row_text(1_764_650_000_000, &h, 0);
+        assert_eq!(title, "settings from LENOVOFISH, 2 Dec 03:41");
+        assert!(
+            detail.contains("goes with add-ons from DESKTOP, 2 Dec 01:46"),
+            "{detail}"
+        );
+        assert!(detail.contains("kept for now"), "{detail}");
+        let (t2, _) = history_row_text(1_764_650_000_000, &h, 120);
+        assert_eq!(t2, "settings from LENOVOFISH, 2 Dec 05:41");
+        assert_eq!(
+            snapshot_name_at(&a, -300),
+            "add-ons from DESKTOP, 1 Dec 20:46"
+        );
     }
 }

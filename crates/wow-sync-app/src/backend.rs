@@ -70,12 +70,13 @@ pub struct Backend {
 impl Backend {
     pub fn start(
         state_dir: &Path,
+        dev: bool,
         log: impl Fn(&str) + Send + Sync + 'static,
     ) -> Result<Backend, SnapError> {
         let progress = Arc::new(Mutex::new(ProgressCell { latest: None }));
         let progress_ver = Arc::new(AtomicU64::new(0));
         let (p2, v2) = (progress.clone(), progress_ver.clone());
-        let opts = ServiceOptions::new(
+        let mut opts = ServiceOptions::new(
             state_dir.to_path_buf(),
             Arc::new(move |s| log(s)),
             Arc::new(move |e| {
@@ -83,6 +84,7 @@ impl Backend {
                 v2.fetch_add(1, Ordering::Relaxed);
             }),
         );
+        opts.dev_timing = dev;
         Ok(Backend {
             service: Arc::new(Service::start(opts)?),
             state_dir: state_dir.to_path_buf(),
@@ -155,7 +157,11 @@ impl Backend {
     }
 
     pub fn cancel(&self) {
-        self.service.cancel();
+        self.service.request_stop();
+    }
+
+    pub fn resume(&self) {
+        self.service.resume();
     }
 
     pub fn check_now(&self) {
@@ -201,7 +207,7 @@ mod tests {
     #[test]
     fn a_command_that_panics_reports_an_error_and_frees_the_buttons() {
         let t = TempDir::new();
-        let be = Backend::start(&t.path().join("state"), |_| {}).unwrap();
+        let be = Backend::start(&t.path().join("state"), false, |_| {}).unwrap();
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         be.run("Probe", |_, _| panic!("boom"));

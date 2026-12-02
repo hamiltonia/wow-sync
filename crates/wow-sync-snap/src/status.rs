@@ -145,6 +145,8 @@ pub struct StatusSnapshot {
     /// This computer was removed from the group: it neither publishes nor applies until it is
     /// set up again.
     pub removed_from_group: bool,
+    /// Set when this computer has an earlier version's setup that could not be carried over.
+    pub upgrade_problem: Option<String>,
 }
 
 impl StatusSnapshot {
@@ -159,7 +161,11 @@ pub struct HistoryEntry {
     pub info: SnapshotInfo,
     /// Settings: the add-ons snapshot they were taken with.
     pub linked_addons: Option<String>,
+    /// The linked add-ons snapshot, named like any other, when it is still kept.
+    pub linked_info: Option<SnapshotInfo>,
     pub restore_of: Option<String>,
+    /// Why this is still kept when it is not among the newest within the kept number.
+    pub kept_reason: Option<String>,
     /// Add-ons kept because retained settings link to them.
     pub protected_by_link: bool,
     /// A conflict copy waiting for a choice (kept, never pruned).

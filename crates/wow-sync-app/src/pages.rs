@@ -124,11 +124,11 @@ impl Shell {
             card = card.child(self.muted("Working: this can take a while the first time."));
         }
         card = card.child(self.muted(match &v.current_addons {
-            Some(a) => format!("Add-ons: {}", model::snapshot_line(now, a)),
+            Some(a) => model::snapshot_line(now, a),
             None => "Add-ons: no snapshot yet".to_string(),
         }));
         card = card.child(self.muted(match &v.current_settings {
-            Some(s) => format!("Settings: {}", model::snapshot_line(now, s)),
+            Some(s) => model::snapshot_line(now, s),
             None => "Settings: no snapshot yet".to_string(),
         }));
         for w in &v.warnings {
@@ -175,14 +175,14 @@ impl Shell {
             } else {
                 let apply = self.btn(
                     &format!("lost-apply-{i}"),
-                    "Apply the group's settings",
+                    model::ACT_APPLY_GROUP_SETTINGS,
                     Bk::Primary,
                     Act::ApplyGroupSettings(v.variant.clone()),
                     cx,
                 );
                 let share = self.btn(
                     &format!("lost-share-{i}"),
-                    "Share this computer's settings as they are",
+                    model::ACT_SHARE_SETTINGS_AS_THEY_ARE,
                     Bk::Secondary,
                     Act::ShareSettingsAsk {
                         variant: v.variant.clone(),
@@ -275,7 +275,8 @@ impl Shell {
                 let t = self.toggle(
                     &format!("keep-theirs-{i}"),
                     &format!(
-                        "Keep the group's settings — {}",
+                        "{} — {}",
+                        model::ACT_KEEP_GROUPS,
                         model::snapshot_line(now, theirs)
                     ),
                     sel == Keep::Theirs,
@@ -289,7 +290,8 @@ impl Shell {
                 let m = self.toggle(
                     &format!("keep-mine-{i}"),
                     &format!(
-                        "Keep this computer's settings — {}",
+                        "{} — {}",
+                        model::ACT_KEEP_MINE,
                         model::snapshot_line(now, mine)
                     ),
                     sel == Keep::Mine,
@@ -302,7 +304,7 @@ impl Shell {
                 );
                 let go = self.btn(
                     &format!("keep-apply-{i}"),
-                    "Apply this choice",
+                    model::ACT_APPLY_CHOICE,
                     Bk::Primary,
                     Act::ResolveSettings(v.variant.clone()),
                     cx,
@@ -319,7 +321,7 @@ impl Shell {
                     )));
                 let a = self.btn(
                     &format!("unsaved-shared-{i}"),
-                    "Use the shared add-ons",
+                    model::ACT_USE_SHARED_ADDONS,
                     Bk::Secondary,
                     Act::ResolveUnsaved {
                         variant: v.variant.clone(),
@@ -329,7 +331,7 @@ impl Shell {
                 );
                 let b = self.btn(
                     &format!("unsaved-mine-{i}"),
-                    "Save this computer's add-ons",
+                    model::ACT_SAVE_MY_ADDONS,
                     Bk::Secondary,
                     Act::ResolveUnsaved {
                         variant: v.variant.clone(),
@@ -426,16 +428,17 @@ impl Shell {
         restorable_kind: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let flags = model::history_flags(e).join(", ");
-        let line = model::snapshot_line(now, &e.info);
+        let (title, detail) =
+            model::history_row_text(now, e, wow_sync_adapters::sysinfo::local_offset_minutes());
+        let line = title.clone();
         let mut row = div().flex().items_center().gap(u(10.)).py(u(4.)).child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(SharedString::from(line.clone()))
-                .when(!flags.is_empty(), |d| d.child(self.muted(flags.clone()))),
+                .child(SharedString::from(title.clone()))
+                .child(self.muted(detail)),
         );
         if model::offers_restore(e, restorable_kind) {
             let key = format!("restore-{}-{i}", v.variant);
@@ -829,6 +832,18 @@ impl Shell {
             .gap(u(14.))
             .child(self.page_title("Set up this computer"))
             .child(self.muted("WoW Sync looks only; nothing is changed until you press Set up."));
+        if let Some(why) = self.status.upgrade_problem.clone() {
+            col = col.child(
+                div()
+                    .p(u(10.))
+                    .rounded(u(8.))
+                    .border_1()
+                    .border_color(rgb(pal.fg(Tone::Error)))
+                    .child(SharedString::from(format!(
+                        "Your earlier setup could not be carried over, so it must be set up again. {why}"
+                    ))),
+            );
+        }
         if let Some((bad, n)) = self.notice.clone() {
             col = col.child(
                 div()

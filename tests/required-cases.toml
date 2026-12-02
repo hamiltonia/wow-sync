@@ -713,3 +713,60 @@ tests = [
     "r13fix3_n5_a_refused_save_never_reads_up_to_date",
 ]
 # <<< section: R13-fix3
+
+# >>> section: R13-fix4
+[[case]]
+id = "R13-fix4:i1-help-and-version-start-nothing"
+tier = "offline"
+tests = [
+    "tests::r13fix4_help_and_version_answer_without_starting",
+    "tests::r13fix4_unknown_options_are_refused_and_real_ones_run",
+]
+
+[[case]]
+id = "R13-fix4:i2-upgrade-opens-enrolled"
+tier = "offline"
+tests = [
+    "r13fix4_i2_a_v041_enrollment_opens_straight_into_the_enrolled_app",
+    "r13fix4_i2_an_upgrade_that_cannot_finish_writes_nothing_and_says_why",
+    "r13fix4_i2_a_config_written_at_the_doubled_folder_is_redone",
+]
+
+[[case]]
+id = "R13-fix4:i3-quit-stops-work"
+tier = "offline"
+tests = [
+    "r13fix4_i3_cancelling_a_save_stops_at_the_next_chunk_and_leaves_nothing",
+    "r13fix4_i3_once_quit_is_confirmed_no_new_work_starts_and_cancel_is_not_reset",
+]
+
+[[case]]
+id = "R13-fix4:i4-unshared-settings-preserved"
+tier = "offline"
+tests = ["r13fix4_i4_unshared_settings_whose_addons_were_pruned_are_kept_aside_not_relinked"]
+
+[[case]]
+id = "R13-fix4:i5-retention-bound"
+tier = "offline"
+tests = ["r13fix4_i5_defaults_hold_three_and_five_and_lowering_retention_prunes_now"]
+
+[[case]]
+id = "R13-fix4:i6-messages-match-buttons"
+tier = "offline"
+tests = ["model::tests::r13fix4_g3_every_message_names_only_actions_that_are_on_screen"]
+
+[[case]]
+id = "R13-fix4:i7-readable-snapshot-names"
+tier = "offline"
+tests = ["model::tests::r13fix4_g6_history_rows_name_a_snapshot_by_kind_computer_and_local_time"]
+
+[[case]]
+id = "R13-fix4:i8-disk-space-check"
+tier = "offline"
+tests = ["r13fix4_i8_a_save_and_an_apply_are_refused_when_the_drive_is_nearly_full"]
+
+[[case]]
+id = "R13-fix4:i9-quiet-check-timing-dev-only"
+tier = "offline"
+tests = ["r13fix4_i9_a_quiet_check_is_timed_only_in_dev_mode"]
+# <<< section: R13-fix4

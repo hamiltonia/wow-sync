@@ -519,14 +519,12 @@ fn r13fix2_f9_a_young_snapshot_is_not_pruned_and_an_old_missing_one_is_reported(
     // Make the first snapshot's files look just touched, as when another computer re-links it.
     let store = wow_sync_snap::store::Store::new(&a.group_dir(), FOLDER);
     let now = w.clock.load(std::sync::atomic::Ordering::SeqCst);
-    let fresh = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(now as u64);
+    // Another computer's restore refers to the first snapshot: its description is rewritten.
     let stamp = |id: &str| {
-        for k in [Kind::Addons, Kind::Settings] {
-            let p = store.kind_dir(k).join(format!("{id}.json"));
-            if p.exists() {
-                wow_sync_adapters::testkit::set_mtime(&p, fresh);
-            }
-        }
+        let l = a.listing();
+        let mut d = l.find(Kind::Addons, id).unwrap().desc.clone();
+        d.referenced_unix_ms = Some(now);
+        store.touch_desc(&d).unwrap();
     };
     stamp(&first.addons_id);
     a.write_addon(&w, "Alpha", "print('alpha v2')");

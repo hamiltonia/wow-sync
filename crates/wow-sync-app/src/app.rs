@@ -1096,6 +1096,9 @@ impl Shell {
             Act::SheetKeepRunning => {
                 log("quit cancelled: keep running");
                 self.quit_pending = false;
+                if let Some(be) = &self.be {
+                    be.resume();
+                }
                 self.close_sheet();
             }
             Act::SheetConfirm => {

@@ -141,7 +141,93 @@ fn dev_enroll(state: &std::path::Path, cli: &Cli) {
     }
 }
 
+const USAGE: &str =
+    "WoW Sync - keeps World of Warcraft add-ons and settings the same on your computers.
+
+Usage: wow-sync [options]
+
+Options:
+  --help, -h            Show this text and exit (nothing is read or written).
+  --version, -V         Show the version and exit.
+  --start-hidden        Start in the tray without opening the window.
+  --theme <name>        system, light or dark.
+  --zoom <factor>       Interface scale, 0.75 to 3.
+  --page <name>         Page to open first.
+  --hide-after-secs <n> Hide the window after n seconds.
+
+Developer options (all of --install, --state and --provider are needed together):
+  --dev                 Developer mode.
+  --install <folder>    Game install to use.
+  --state <folder>      Where this run keeps its own state.
+  --provider <folder>   Shared folder to use instead of Dropbox.
+  --name <name>         Computer name.
+  --folder <name>       Game version folder (default _forever_).
+";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Early {
+    Run,
+    Print { text: String, error: bool },
+}
+
+/// Answers `--help`, `--version` and unknown options before anything is read or written.
+fn early(args: &[String]) -> Early {
+    const WITH_VALUE: [&str; 9] = [
+        "--install",
+        "--state",
+        "--provider",
+        "--name",
+        "--folder",
+        "--theme",
+        "--page",
+        "--zoom",
+        "--hide-after-secs",
+    ];
+    const FLAGS: [&str; 2] = ["--dev", "--start-hidden"];
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        match a {
+            "--help" | "-h" | "-?" | "/?" => {
+                return Early::Print {
+                    text: USAGE.into(),
+                    error: false,
+                }
+            }
+            "--version" | "-V" => {
+                return Early::Print {
+                    text: format!("WoW Sync {}\n", env!("CARGO_PKG_VERSION")),
+                    error: false,
+                }
+            }
+            _ if WITH_VALUE.contains(&a) => {
+                if i + 1 >= args.len() {
+                    return Early::Print {
+                        text: format!("{a} needs a value.\n\n{USAGE}"),
+                        error: true,
+                    };
+                }
+                i += 1;
+            }
+            _ if FLAGS.contains(&a) => {}
+            _ => {
+                return Early::Print {
+                    text: format!("Unknown option: {a}\n\n{USAGE}"),
+                    error: true,
+                }
+            }
+        }
+        i += 1;
+    }
+    Early::Run
+}
+
 fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if let Early::Print { text, error } = early(&argv) {
+        win::console_print(&text, error);
+        std::process::exit(if error { 2 } else { 0 });
+    }
     std::panic::set_hook(Box::new(|info| app::log_error(&format!("PANIC {info}"))));
     let cli = parse();
     ui::set_zoom(cli.zoom);
@@ -178,7 +264,7 @@ fn main() {
     if developer {
         dev_enroll(&state, &cli);
     }
-    let be = match Backend::start(&state, app::log) {
+    let be = match Backend::start(&state, developer, app::log) {
         Ok(b) => b,
         Err(e) => {
             app::log_error(&format!("could not start the sync service: {e}"));
@@ -220,4 +306,64 @@ fn main() {
                 cx.activate(true);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{early, Early};
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn r13fix4_help_and_version_answer_without_starting() {
+        for a in ["--help", "-h", "/?"] {
+            match early(&args(&[a])) {
+                Early::Print { text, error } => {
+                    assert!(!error);
+                    assert!(text.contains("Usage: wow-sync"), "{text}");
+                }
+                Early::Run => panic!("{a} must not start the program"),
+            }
+        }
+        match early(&args(&["--version"])) {
+            Early::Print { text, error } => {
+                assert!(!error);
+                assert!(text.starts_with("WoW Sync "), "{text}");
+            }
+            Early::Run => panic!("--version must not start the program"),
+        }
+        // Help wins even beside real options.
+        assert!(matches!(
+            early(&args(&["--dev", "--state", "x", "--help"])),
+            Early::Print { error: false, .. }
+        ));
+    }
+
+    #[test]
+    fn r13fix4_unknown_options_are_refused_and_real_ones_run() {
+        assert!(matches!(
+            early(&args(&["--bogus"])),
+            Early::Print { error: true, .. }
+        ));
+        assert!(matches!(
+            early(&args(&["--state"])),
+            Early::Print { error: true, .. }
+        ));
+        assert_eq!(
+            early(&args(&[
+                "--dev",
+                "--install",
+                "a",
+                "--state",
+                "b",
+                "--provider",
+                "c"
+            ])),
+            Early::Run
+        );
+        assert_eq!(early(&args(&["--start-hidden"])), Early::Run);
+        assert_eq!(early(&[]), Early::Run);
+    }
 }
