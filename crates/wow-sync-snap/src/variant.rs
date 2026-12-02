@@ -317,6 +317,37 @@ pub fn confirm_enrolled(
     Ok(identity.clone())
 }
 
+/// Reads the files that identify a game version (read-only, bounded).
+pub fn observe(install_root: &std::path::Path, folder: &str) -> VariantObservation {
+    use wow_sync_adapters::probe::read_bytes_bounded;
+    let file = |p: std::path::PathBuf| match std::fs::symlink_metadata(&p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileObs::Missing,
+        Err(e) => FileObs::Unreadable(e.to_string()),
+        Ok(_) => match read_bytes_bounded(&p, 1024 * 1024) {
+            Some(b) => FileObs::Bytes(b),
+            None => FileObs::Unreadable("cannot be read".into()),
+        },
+    };
+    let vdir = install_root.join(folder);
+    let addons = vdir.join("Interface").join("AddOns");
+    let addons_dir = match std::fs::symlink_metadata(&addons) {
+        Err(_) => DirObs::Missing,
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => DirObs::PlainDir,
+        Ok(_) => DirObs::NotPlain,
+    };
+    VariantObservation {
+        folder_name: folder.to_string(),
+        flavor_info: file(vdir.join(".flavor.info")),
+        build_info: file(install_root.join(".build.info")),
+        addons_dir,
+        synthetic_marker: file(install_root.join(".wowsync-synthetic")),
+    }
+}
+
+pub fn verdict(install_root: &std::path::Path, folder: &str) -> VariantVerdict {
+    validate_variant(&observe(install_root, folder), MarkerPolicy::NotRequired)
+}
+
 /// Plain words for a refusal.
 pub fn refuse_text(r: &RefuseReason) -> String {
     use RefuseReason as R;

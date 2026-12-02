@@ -1,0 +1,844 @@
+//! The engine: one computer's view of its group, and everything it can do to the live folders and
+//! the shared folder. All of it runs on the calling thread; the service wraps it in a lock.
+
+use crate::archive::{self, Limits};
+use crate::desc::{self, Kind, Role, SnapshotDesc, FORMAT};
+use crate::error::{io_at, Result, SnapError};
+use crate::gate::{WowGate, WowState};
+use crate::manifest::{self, Filter, Manifest};
+use crate::state::{self, Backup, BaseRef, Config, VState, VariantConfig};
+use crate::status::*;
+use crate::store::{Listed, Listing, Store};
+use crate::util::{human_bytes, random_hex};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const KEEP_BACKUPS: usize = 2;
+/// After a failed action the engine waits this long (or for a change) before trying again.
+pub const RETRY_AFTER_MS: i64 = 5 * 60 * 1000;
+
+/// Shared between the engine and whoever reads status or cancels.
+pub struct Hub {
+    pub status: Mutex<StatusSnapshot>,
+    pub cancel: AtomicBool,
+    pub stopping: AtomicBool,
+    pub log: LogSink,
+    pub progress: ProgressSink,
+    /// What the running operation is, in words (for `stop`).
+    pub running: Mutex<Option<String>>,
+}
+
+impl Hub {
+    pub fn new(log: LogSink, progress: ProgressSink) -> Arc<Hub> {
+        Arc::new(Hub {
+            status: Mutex::new(StatusSnapshot::default()),
+            cancel: AtomicBool::new(false),
+            stopping: AtomicBool::new(false),
+            log,
+            progress,
+            running: Mutex::new(None),
+        })
+    }
+
+    pub fn silent() -> Arc<Hub> {
+        Hub::new(Arc::new(|_| {}), Arc::new(|_| {}))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct VCache {
+    pub sig: String,
+    pub wow: Option<WowState>,
+    pub last_full_ms: i64,
+    pub dirty: bool,
+    pub fail: Option<(i64, String, String)>,
+    pub bad: HashSet<String>,
+    pub a_changed: bool,
+    pub s_changed: bool,
+}
+
+pub struct Engine {
+    pub(crate) state_dir: PathBuf,
+    pub(crate) hub: Arc<Hub>,
+    pub(crate) gate: Arc<dyn WowGate>,
+    pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    pub(crate) cfg: Option<Config>,
+    pub(crate) vs: HashMap<String, VState>,
+    pub(crate) views: BTreeMap<String, VariantStatus>,
+    pub(crate) cache: HashMap<String, VCache>,
+    pub(crate) removed: bool,
+    pub(crate) last_new_id: Option<String>,
+    pub(crate) generation: u64,
+    pub(crate) idle_ms: i64,
+    pub(crate) status_file: Option<(String, i64)>,
+}
+
+pub(crate) struct Meta {
+    pub role: Role,
+    pub parent: Option<String>,
+    pub addons: Option<String>,
+    pub restore_of: Option<String>,
+    pub restored_over: Option<String>,
+    pub conflict_with: Option<String>,
+}
+
+impl Meta {
+    pub fn normal() -> Meta {
+        Meta {
+            role: Role::Normal,
+            parent: None,
+            addons: None,
+            restore_of: None,
+            restored_over: None,
+            conflict_with: None,
+        }
+    }
+}
+
+pub fn filter_of(kind: Kind) -> Filter {
+    match kind {
+        Kind::Addons => Filter::All,
+        Kind::Settings => Filter::Settings,
+    }
+}
+
+pub fn info_of(d: &SnapshotDesc) -> SnapshotInfo {
+    SnapshotInfo {
+        id: d.id.clone(),
+        kind: d.kind,
+        computer_name: d.computer_name.clone(),
+        created_unix_ms: d.created_unix_ms,
+        size: d.size,
+        files: d.files,
+        role: d.role,
+    }
+}
+
+pub fn top_folders(m: &Manifest) -> u64 {
+    m.entries
+        .iter()
+        .filter(|e| e.dir && !e.path.contains('/'))
+        .count() as u64
+}
+
+pub fn short(id: &str) -> String {
+    id.rsplit('-').next().unwrap_or(id).to_string()
+}
+
+fn rename_retry(from: &Path, to: &Path) -> Result<()> {
+    let mut last = None;
+    for attempt in 0..6u64 {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = Some(e);
+                std::thread::sleep(Duration::from_millis(150 * (attempt + 1)));
+            }
+        }
+    }
+    Err(io_at(to, &last.expect("at least one attempt")))
+}
+
+impl Engine {
+    pub fn open(
+        state_dir: &Path,
+        hub: Arc<Hub>,
+        gate: Arc<dyn WowGate>,
+        clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> Result<Engine> {
+        let mut e = Engine {
+            state_dir: state_dir.to_path_buf(),
+            hub,
+            gate,
+            clock,
+            cfg: None,
+            vs: HashMap::new(),
+            views: BTreeMap::new(),
+            cache: HashMap::new(),
+            removed: false,
+            last_new_id: None,
+            generation: 0,
+            idle_ms: 60_000,
+            status_file: None,
+        };
+        e.reload()?;
+        Ok(e)
+    }
+
+    /// Re-reads configuration and local state (after setup changed them).
+    pub fn reload(&mut self) -> Result<()> {
+        self.cfg = state::load_config(&self.state_dir)?;
+        self.vs.clear();
+        self.views.clear();
+        self.cache.clear();
+        self.removed = false;
+        if let Some(c) = &self.cfg {
+            for v in &c.variants {
+                self.vs
+                    .insert(v.folder.clone(), state::load_vstate(&self.state_dir, &v.folder)?);
+                self.cache.insert(
+                    v.folder.clone(),
+                    VCache {
+                        dirty: true,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        self.publish_status();
+        Ok(())
+    }
+
+    pub fn status(&self) -> StatusSnapshot {
+        self.hub.status.lock().unwrap().clone()
+    }
+
+    pub fn config(&self) -> Option<&Config> {
+        self.cfg.as_ref()
+    }
+
+    pub(crate) fn now(&self) -> i64 {
+        (self.clock)()
+    }
+
+    pub(crate) fn log(&self, s: impl AsRef<str>) {
+        (self.hub.log)(s.as_ref());
+    }
+
+    pub(crate) fn begin_op(&self) {
+        if !self.hub.stopping.load(Ordering::Relaxed) {
+            self.hub.cancel.store(false, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn cfg(&self) -> Result<&Config> {
+        self.cfg
+            .as_ref()
+            .ok_or_else(|| SnapError::Refused("This computer is not set up yet.".into()))
+    }
+
+    pub(crate) fn vcfg(&self, folder: &str) -> Result<VariantConfig> {
+        self.cfg()?
+            .variant(folder)
+            .cloned()
+            .ok_or_else(|| SnapError::NotFound(format!("No game version {folder} is set up.")))
+    }
+
+    pub(crate) fn store(&self, vc: &VariantConfig) -> Result<Store> {
+        Ok(Store::new(&self.cfg()?.group_dir(), &vc.folder))
+    }
+
+    pub(crate) fn vstate(&self, folder: &str) -> VState {
+        self.vs.get(folder).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn set_vstate(&mut self, folder: &str, s: VState) -> Result<()> {
+        state::save_vstate(&self.state_dir, folder, &s)?;
+        self.vs.insert(folder.to_string(), s);
+        Ok(())
+    }
+
+    pub(crate) fn list(&self, vc: &VariantConfig) -> Result<Listing> {
+        self.store(vc)?.list(self.now())
+    }
+
+    pub(crate) fn guard_active(&self) -> Result<()> {
+        if self.removed {
+            return Err(SnapError::Refused(
+                "This computer was removed from the group. Set it up again to take part.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_closed(&self, vc: &VariantConfig) -> Result<()> {
+        if self.gate.state(&vc.dir()).closed() {
+            Ok(())
+        } else {
+            Err(SnapError::WowRunning)
+        }
+    }
+
+    pub(crate) fn require_ready(&self, vc: &VariantConfig, l: &Listing) -> Result<()> {
+        self.guard_active()?;
+        if l.newer_format {
+            return Err(SnapError::NewerFormat);
+        }
+        if l.arriving {
+            return Err(SnapError::Incomplete(
+                "Waiting for the shared folder to finish syncing.".into(),
+            ));
+        }
+        self.require_closed(vc)
+    }
+
+    pub(crate) fn ticker(
+        &self,
+        folder: &str,
+        kind: Kind,
+        phase: Phase,
+    ) -> impl FnMut(u64, u64) {
+        let hub = self.hub.clone();
+        let folder = folder.to_string();
+        let mut last: Option<Instant> = None;
+        move |done, total| {
+            let due = last.is_none_or(|t| t.elapsed() >= Duration::from_millis(100));
+            if due || (total > 0 && done >= total) {
+                last = Some(Instant::now());
+                (hub.progress)(&ProgressEvent {
+                    variant: folder.clone(),
+                    kind,
+                    phase,
+                    done,
+                    total,
+                });
+            }
+        }
+    }
+
+    pub(crate) fn walk(&self, vc: &VariantConfig, kind: Kind) -> Result<Manifest> {
+        manifest::walk(&vc.live_dir(kind), filter_of(kind))
+    }
+
+    /// (is it different from the base, the manifest just taken)
+    pub(crate) fn changed(&self, vc: &VariantConfig, kind: Kind) -> Result<(bool, Manifest)> {
+        let m = self.walk(vc, kind)?;
+        let vs = self.vstate(&vc.folder);
+        let base = match kind {
+            Kind::Addons => &vs.addons_base,
+            Kind::Settings => &vs.settings_base,
+        };
+        let changed = if base.is_none() {
+            m.files() > 0
+        } else {
+            match manifest::load(&state::manifest_path(&self.state_dir, &vc.folder, kind)) {
+                Ok(Some(bm)) => !m.same_as(&bm),
+                _ => true,
+            }
+        };
+        Ok((changed, m))
+    }
+
+    pub(crate) fn next_id(&mut self, l: &Listing) -> Result<String> {
+        let key = self.cfg()?.computer_key.clone();
+        let newest = [l.newest_id(), self.last_new_id.as_deref()]
+            .into_iter()
+            .flatten()
+            .max()
+            .map(str::to_string);
+        let id = desc::new_id(self.now(), &key, newest.as_deref());
+        self.last_new_id = Some(id.clone());
+        Ok(id)
+    }
+
+    fn make_desc(
+        &self,
+        vc: &VariantConfig,
+        kind: Kind,
+        id: &str,
+        archive: &str,
+        info: &archive::ArchiveInfo,
+        meta: Meta,
+    ) -> Result<SnapshotDesc> {
+        let c = self.cfg()?;
+        Ok(SnapshotDesc {
+            format: FORMAT,
+            kind,
+            id: id.to_string(),
+            computer: c.computer_key.clone(),
+            computer_name: c.computer_name.clone(),
+            created_unix_ms: self.now(),
+            product: vc.product.clone(),
+            archive: archive.to_string(),
+            size: info.size,
+            sha256: info.sha256.clone(),
+            files: info.files,
+            bytes: info.bytes,
+            parent: meta.parent,
+            addons: meta.addons,
+            restore_of: meta.restore_of,
+            restored_over: meta.restored_over,
+            role: meta.role,
+            conflict_with: meta.conflict_with,
+            resolved: false,
+        })
+    }
+
+    /// Writes the archive of `m` (just walked from the live folder) to its temporary file and
+    /// checks that the folder did not change meanwhile. Nothing is visible to others yet.
+    pub(crate) fn stage(
+        &self,
+        vc: &VariantConfig,
+        kind: Kind,
+        id: &str,
+        m: &Manifest,
+    ) -> Result<archive::ArchiveInfo> {
+        let store = self.store(vc)?;
+        store.ensure()?;
+        let tmp = store.tmp_archive_path(kind, id);
+        let mut tick = self.ticker(&vc.folder, kind, Phase::Publishing);
+        let info = archive::create(&vc.live_dir(kind), m, &tmp, &self.hub.cancel, &mut tick)?;
+        let again = self.walk(vc, kind)?;
+        if !again.same_as(m) {
+            let _ = std::fs::remove_file(&tmp);
+            self.log(format!(
+                "Files changed while saving {} (first difference: {})",
+                kind.word(),
+                again.first_difference(m).unwrap_or_default()
+            ));
+            return Err(SnapError::Refused(
+                "Files changed while saving. Close the game and try again.".into(),
+            ));
+        }
+        for s in &m.skipped {
+            self.log(format!("Skipped a link or special file while saving: {s}"));
+        }
+        Ok(info)
+    }
+
+    pub(crate) fn commit(
+        &self,
+        vc: &VariantConfig,
+        kind: Kind,
+        id: &str,
+        info: &archive::ArchiveInfo,
+        meta: Meta,
+    ) -> Result<SnapshotDesc> {
+        let store = self.store(vc)?;
+        store.commit_archive(kind, id)?;
+        let d = self.make_desc(vc, kind, id, id, info, meta)?;
+        store.write_desc(&d)?;
+        Ok(d)
+    }
+
+    /// Archives the live folder as a new snapshot.
+    pub(crate) fn publish_new(
+        &mut self,
+        vc: &VariantConfig,
+        l: &Listing,
+        kind: Kind,
+        m: &Manifest,
+        meta: Meta,
+    ) -> Result<SnapshotDesc> {
+        let id = self.next_id(l)?;
+        let info = self.stage(vc, kind, &id, m)?;
+        self.commit(vc, kind, &id, &info, meta)
+    }
+
+    /// A new snapshot that points at an existing archive (nothing is copied).
+    pub(crate) fn publish_ref(
+        &mut self,
+        vc: &VariantConfig,
+        l: &Listing,
+        src: &SnapshotDesc,
+        meta: Meta,
+    ) -> Result<SnapshotDesc> {
+        let id = self.next_id(l)?;
+        let info = archive::ArchiveInfo {
+            size: src.size,
+            sha256: src.sha256.clone(),
+            files: src.files,
+            bytes: src.bytes,
+        };
+        let d = self.make_desc(vc, src.kind, &id, &src.archive, &info, meta)?;
+        self.store(vc)?.write_desc(&d)?;
+        Ok(d)
+    }
+
+    pub(crate) fn save_manifest(&self, vc: &VariantConfig, kind: Kind, m: &Manifest) -> Result<()> {
+        manifest::save(&state::manifest_path(&self.state_dir, &vc.folder, kind), m)
+    }
+
+    pub(crate) fn set_base(
+        &mut self,
+        vc: &VariantConfig,
+        kind: Kind,
+        base: Option<BaseRef>,
+        m: Option<&Manifest>,
+    ) -> Result<()> {
+        let mut s = self.vstate(&vc.folder);
+        match kind {
+            Kind::Addons => s.addons_base = base,
+            Kind::Settings => s.settings_base = base,
+        }
+        if let Some(m) = m {
+            self.save_manifest(vc, kind, m)?;
+        }
+        self.set_vstate(&vc.folder, s)
+    }
+
+    /// Publishes this computer's current settings as a kept-aside copy (never current).
+    pub(crate) fn publish_aside(
+        &mut self,
+        vc: &VariantConfig,
+        l: &Listing,
+        role: Role,
+        m: &Manifest,
+        addons: Option<String>,
+        conflict_with: Option<String>,
+    ) -> Result<SnapshotDesc> {
+        let s = self.vstate(&vc.folder);
+        let d = self.publish_new(
+            vc,
+            l,
+            Kind::Settings,
+            m,
+            Meta {
+                role,
+                parent: s.settings_base.as_ref().map(|b| b.id.clone()),
+                addons,
+                conflict_with,
+                ..Meta::normal()
+            },
+        )?;
+        Ok(d)
+    }
+
+    pub(crate) fn set_activity(&mut self, folder: &str, a: Activity) {
+        if let Some(v) = self.views.get_mut(folder) {
+            v.activity = a;
+        }
+        self.publish_status();
+    }
+
+    fn set_running(&self, what: Option<String>) {
+        *self.hub.running.lock().unwrap() = what;
+    }
+
+    /// Runs `f` as a named operation so `stop` can say what it waits for.
+    pub(crate) fn operation<T>(
+        &mut self,
+        what: &str,
+        folder: &str,
+        f: impl FnOnce(&mut Engine) -> Result<T>,
+    ) -> Result<T> {
+        self.begin_op();
+        self.set_running(Some(what.to_string()));
+        let r = f(self);
+        self.set_running(None);
+        self.set_activity(folder, Activity::Idle);
+        if let Some(c) = self.cache.get_mut(folder) {
+            c.dirty = true;
+            c.fail = None;
+        }
+        match &r {
+            Err(SnapError::Cancelled) => self.log(format!("{what}: cancelled")),
+            Err(e) => {
+                self.log(format!("{what}: failed: {e}"));
+                if let Some(v) = self.views.get_mut(folder) {
+                    v.last_error = Some(e.to_string());
+                }
+            }
+            Ok(_) => {
+                if let Some(v) = self.views.get_mut(folder) {
+                    v.last_error = None;
+                }
+            }
+        }
+        self.publish_status();
+        r
+    }
+
+    // ---- apply -------------------------------------------------------------------------
+
+    /// Applies the group's current add-ons and/or settings to the live folders: verify the
+    /// hash, extract to staging, check the game is still closed, swap with a local backup.
+    /// Any failure leaves the live folders as they were.
+    pub(crate) fn apply(
+        &mut self,
+        vc: &VariantConfig,
+        l: &Listing,
+        a: Option<&Listed>,
+        s: Option<&Listed>,
+        preserve_settings: bool,
+    ) -> Result<()> {
+        self.require_closed(vc)?;
+        let folder = vc.folder.clone();
+        let store = self.store(vc)?;
+        let mut targets: Vec<&Listed> = Vec::new();
+        targets.extend(a);
+        targets.extend(s);
+        if targets.is_empty() {
+            return Ok(());
+        }
+        for t in &targets {
+            if self.cache.get(&folder).is_some_and(|c| c.bad.contains(&t.desc.archive)) {
+                return Err(SnapError::Corrupt(format!(
+                    "The {} snapshot {} did not pass its check earlier and was not applied.",
+                    t.desc.kind.word(),
+                    short(&t.desc.id)
+                )));
+            }
+            self.set_activity(&folder, Activity::Verifying);
+            let mut tick = self.ticker(&folder, t.desc.kind, Phase::Verifying);
+            let p = store.archive_path(t.desc.kind, &t.desc.archive);
+            let h = archive::hash_file(&p, &self.hub.cancel, &mut tick)?;
+            if h != t.desc.sha256 {
+                if let Some(c) = self.cache.get_mut(&folder) {
+                    c.bad.insert(t.desc.archive.clone());
+                }
+                return Err(SnapError::Corrupt(format!(
+                    "The {} snapshot {} does not match its check value; nothing was applied.",
+                    t.desc.kind.word(),
+                    short(&t.desc.id)
+                )));
+            }
+        }
+
+        if preserve_settings && s.is_some() {
+            let (dirty, m) = self.changed(vc, Kind::Settings)?;
+            if dirty && m.files() > 0 {
+                let link = self.vstate(&folder).addons_base.map(|b| b.id);
+                let d = self.publish_aside(vc, l, Role::Preserved, &m, link, None)?;
+                self.log(format!(
+                    "Kept this computer's unshared settings in the group's history ({})",
+                    short(&d.id)
+                ));
+            }
+        }
+
+        let op = format!("{}-{}", crate::util::compact_utc(self.now() / 1000), random_hex(2));
+        let work = vc.work_dir();
+        let staging = work.join(format!("staging-{op}"));
+        clean_staging(&work);
+        let result = self.extract_all(vc, &store, &targets, &staging);
+        if let Err(e) = result {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+
+        if self.hub.cancel.load(Ordering::Relaxed) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(SnapError::Cancelled);
+        }
+        self.set_activity(&folder, Activity::Swapping);
+        if !self.gate.state(&vc.dir()).closed() {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(SnapError::WowRunning);
+        }
+        let backups = work.join("backups");
+        std::fs::create_dir_all(&backups).map_err(|e| io_at(&backups, &e))?;
+        let mut swapped: Vec<(Kind, PathBuf, Option<PathBuf>)> = Vec::new();
+        for t in &targets {
+            let kind = t.desc.kind;
+            let live = vc.live_dir(kind);
+            let new = staging.join(kind.dir());
+            let bk = backups.join(format!("{op}-{}", kind.dir()));
+            let r = (|| -> Result<Option<PathBuf>> {
+                let had = std::fs::symlink_metadata(&live).is_ok();
+                if had {
+                    rename_retry(&live, &bk)?;
+                } else if let Some(p) = live.parent() {
+                    std::fs::create_dir_all(p).map_err(|e| io_at(p, &e))?;
+                }
+                if let Err(e) = rename_retry(&new, &live) {
+                    if had {
+                        let _ = std::fs::rename(&bk, &live);
+                    }
+                    return Err(e);
+                }
+                Ok(had.then_some(bk.clone()))
+            })();
+            match r {
+                Ok(b) => swapped.push((kind, live, b)),
+                Err(e) => {
+                    for (_, live, b) in swapped.iter().rev() {
+                        if let Some(b) = b {
+                            let discard = work.join(format!("discard-{op}"));
+                            if std::fs::rename(live, &discard).is_ok() {
+                                let _ = std::fs::rename(b, live);
+                                let _ = std::fs::remove_dir_all(&discard);
+                            }
+                        }
+                    }
+                    let _ = std::fs::remove_dir_all(&staging);
+                    return Err(e);
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+
+        // The swap is done; record it.
+        let mut vs = self.vstate(&folder);
+        let unix_ms = self.now();
+        for (kind, _, had) in &swapped {
+            let prev = match kind {
+                Kind::Addons => vs.addons_base.clone(),
+                Kind::Settings => vs.settings_base.clone(),
+            };
+            if had.is_some() {
+                let src = state::manifest_path(&self.state_dir, &folder, *kind);
+                let dst = state::backup_manifest_path(&self.state_dir, &folder, &op, *kind);
+                let _ = std::fs::copy(&src, &dst);
+                vs.backups.push(Backup {
+                    op: op.clone(),
+                    kind: *kind,
+                    unix_ms,
+                    prev_base: prev,
+                });
+            }
+        }
+        self.trim_backups(vc, &mut vs);
+        for t in &targets {
+            let kind = t.desc.kind;
+            let base = BaseRef {
+                id: t.desc.id.clone(),
+                archive: t.desc.archive.clone(),
+            };
+            let m = self.walk(vc, kind)?;
+            self.save_manifest(vc, kind, &m)?;
+            match kind {
+                Kind::Addons => {
+                    vs.addons_base = Some(base);
+                    vs.declined_addons = None;
+                }
+                Kind::Settings => {
+                    vs.settings_base = Some(base);
+                    vs.declined_settings = None;
+                }
+            }
+            self.log(format!(
+                "Applied {} snapshot {} from {}: {} files, {}",
+                kind.word(),
+                short(&t.desc.id),
+                t.desc.computer_name,
+                t.desc.files,
+                human_bytes(t.desc.bytes)
+            ));
+        }
+        self.set_vstate(&folder, vs)?;
+        if let Some(c) = self.cache.get_mut(&folder) {
+            c.a_changed = false;
+            c.s_changed = false;
+        }
+        Ok(())
+    }
+
+    fn extract_all(
+        &self,
+        vc: &VariantConfig,
+        store: &Store,
+        targets: &[&Listed],
+        staging: &Path,
+    ) -> Result<()> {
+        for t in targets {
+            let kind = t.desc.kind;
+            let dest = staging.join(kind.dir());
+            let mut tick = self.ticker(&vc.folder, kind, Phase::Extracting);
+            let p = store.archive_path(kind, &t.desc.archive);
+            let x = archive::extract(
+                &p,
+                &dest,
+                Limits {
+                    files: t.desc.files,
+                    bytes: t.desc.bytes,
+                },
+                filter_of(kind),
+                &self.hub.cancel,
+                &mut tick,
+            )?;
+            if x.files != t.desc.files {
+                return Err(SnapError::Corrupt(format!(
+                    "The {} snapshot holds {} files but says {}; nothing was applied.",
+                    kind.word(),
+                    x.files,
+                    t.desc.files
+                )));
+            }
+            if kind == Kind::Settings {
+                carry_excluded(&vc.live_dir(kind), &dest)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn trim_backups(&self, vc: &VariantConfig, vs: &mut VState) {
+        for kind in [Kind::Addons, Kind::Settings] {
+            let of_kind: Vec<Backup> = vs.backups.iter().filter(|b| b.kind == kind).cloned().collect();
+            if of_kind.len() > KEEP_BACKUPS {
+                for old in &of_kind[..of_kind.len() - KEEP_BACKUPS] {
+                    let dir = vc
+                        .work_dir()
+                        .join("backups")
+                        .join(format!("{}-{}", old.op, kind.dir()));
+                    let _ = std::fs::remove_dir_all(dir);
+                    let _ = std::fs::remove_file(state::backup_manifest_path(
+                        &self.state_dir,
+                        &vc.folder,
+                        &old.op,
+                        kind,
+                    ));
+                    vs.backups.retain(|b| !(b.kind == kind && b.op == old.op));
+                }
+            }
+        }
+    }
+}
+
+/// Removes staging folders left by an interrupted apply.
+pub(crate) fn clean_staging(work: &Path) {
+    if let Ok(rd) = std::fs::read_dir(work) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if n.starts_with("staging-") || n.starts_with("discard-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+}
+
+/// Settings keep their local backups and server caches: copy the live files that are not part of
+/// a snapshot into the freshly extracted folder.
+fn carry_excluded(live: &Path, staged: &Path) -> Result<()> {
+    fn go(live: &Path, staged: &Path) -> Result<()> {
+        let Ok(rd) = std::fs::read_dir(live) else {
+            return Ok(());
+        };
+        for e in rd.flatten() {
+            let ft = match e.file_type() {
+                Ok(t) => t,
+                Err(_) => continue,
+            };
+            let name = e.file_name();
+            let target = staged.join(&name);
+            if ft.is_dir() {
+                if target.is_dir() {
+                    go(&e.path(), &target)?;
+                } else if !target.exists() {
+                    let mut any = false;
+                    carry_dir_excluded(&e.path(), &target, &mut any)?;
+                }
+            } else if ft.is_file() && Filter::Settings.excludes(&name.to_string_lossy()) {
+                std::fs::copy(e.path(), &target).map_err(|er| io_at(&target, &er))?;
+            }
+        }
+        Ok(())
+    }
+    go(live, staged)
+}
+
+fn carry_dir_excluded(live: &Path, target: &Path, any: &mut bool) -> Result<()> {
+    let Ok(rd) = std::fs::read_dir(live) else {
+        return Ok(());
+    };
+    for e in rd.flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        let name = e.file_name();
+        if ft.is_dir() {
+            carry_dir_excluded(&e.path(), &target.join(&name), any)?;
+        } else if ft.is_file() && Filter::Settings.excludes(&name.to_string_lossy()) {
+            std::fs::create_dir_all(target).map_err(|er| io_at(target, &er))?;
+            std::fs::copy(e.path(), target.join(&name)).map_err(|er| io_at(target, &er))?;
+            *any = true;
+        }
+    }
+    Ok(())
+}
+
+pub use top_folders as top_folder_count;
+pub use short as short_id;
+
+
