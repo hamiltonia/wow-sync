@@ -83,6 +83,9 @@ fn phase_matches(p: Phase, a: Activity) -> bool {
     )
 }
 
+/// The one name for ending the program, in the tray menu, both window layouts and the sheet.
+pub const QUIT_LABEL: &str = "Quit WoW Sync";
+
 pub fn kind_word(k: Kind) -> &'static str {
     match k {
         Kind::Addons => "add-ons",
@@ -94,10 +97,17 @@ pub fn kind_word(k: Kind) -> &'static str {
 pub fn progress_line(v: &VariantStatus, p: Option<&ProgressEvent>) -> Option<String> {
     let p = p.filter(|p| p.variant == v.variant && phase_matches(p.phase, v.activity))?;
     let what = kind_word(p.kind);
-    Some(if p.total > 0 {
-        format!("{what}: {} of {} done", p.done, p.total)
-    } else {
-        format!("{what}: working")
+    Some(match (p.files_total > 0, p.total > 0) {
+        (true, true) => format!(
+            "{what}: {} of {} files · {} of {}",
+            p.files_done,
+            p.files_total,
+            fmt_size(p.done),
+            fmt_size(p.total)
+        ),
+        (true, false) => format!("{what}: {} of {} files", p.files_done, p.files_total),
+        (false, true) => format!("{what}: {} of {}", fmt_size(p.done), fmt_size(p.total)),
+        _ => format!("{what}: working"),
     })
 }
 
@@ -294,6 +304,18 @@ pub fn snapshot_line(now_ms: i64, i: &SnapshotInfo) -> String {
 
 /// A computer's row: never "current" when stale.
 pub fn computer_line(now_ms: i64, c: &ComputerRow) -> String {
+    if c.is_this {
+        // For this computer `last_seen_unix_ms` is its own last save or apply.
+        return if c.last_seen_unix_ms > 0 {
+            format!(
+                "This computer · {} · last save or apply {}",
+                c.state,
+                fmt_age(now_ms, c.last_seen_unix_ms)
+            )
+        } else {
+            format!("This computer · {}", c.state)
+        };
+    }
     if c.stale {
         format!("Last seen {}", fmt_age(now_ms, c.last_seen_unix_ms))
     } else if c.last_seen_unix_ms <= 0 {
@@ -305,6 +327,11 @@ pub fn computer_line(now_ms: i64, c: &ComputerRow) -> String {
             fmt_age(now_ms, c.last_seen_unix_ms)
         )
     }
+}
+
+/// Restore is offered only for a settings snapshot that is restorable and not already current.
+pub fn offers_restore(h: &HistoryEntry, restorable_kind: bool) -> bool {
+    restorable_kind && h.restorable && !h.is_current && h.info.kind == Kind::Settings
 }
 
 pub fn history_flags(h: &HistoryEntry) -> Vec<&'static str> {
@@ -439,6 +466,8 @@ mod tests {
             phase: Phase::Downloading,
             done: 1,
             total: 90,
+            files_done: 0,
+            files_total: 0,
         };
         let p2 = ProgressEvent {
             done: 60,
@@ -454,6 +483,33 @@ mod tests {
             ..p1
         };
         assert!(progress_line(&w, Some(&other)).is_none());
+    }
+
+    #[test]
+    fn saving_progress_reads_files_and_bytes() {
+        let mut s = v();
+        s.activity = Activity::Publishing;
+        let p = ProgressEvent {
+            variant: s.variant.clone(),
+            kind: Kind::Addons,
+            phase: Phase::Publishing,
+            done: 1_200_000_000,
+            total: 3_300_000_000,
+            files_done: 1204,
+            files_total: 35852,
+        };
+        let line = progress_line(&s, Some(&p)).unwrap();
+        assert!(
+            line.starts_with("add-ons: 1204 of 35852 files · "),
+            "{line}"
+        );
+        let bytes_only = ProgressEvent {
+            files_done: 0,
+            files_total: 0,
+            ..p
+        };
+        let line = progress_line(&s, Some(&bytes_only)).unwrap();
+        assert!(!line.contains("files"), "{line}");
     }
 
     #[test]
@@ -514,5 +570,65 @@ mod tests {
         let line = computer_line(10_000_000, &row);
         assert!(line.starts_with("Last seen"), "{line}");
         assert!(!line.contains("Up to date"));
+    }
+
+    #[test]
+    fn this_computer_shows_its_own_state_and_last_save_or_apply() {
+        let mut row = ComputerRow {
+            name: "Desktop".into(),
+            is_this: true,
+            last_seen_unix_ms: 0,
+            stale: false,
+            addons_base: None,
+            settings_base: None,
+            up_to_date: Some(true),
+            state: "Up to date".into(),
+        };
+        let none_yet = computer_line(10_000_000, &row);
+        assert_eq!(none_yet, "This computer · Up to date");
+        assert!(!none_yet.contains("Not heard from yet"));
+        row.last_seen_unix_ms = 10_000_000 - 120_000;
+        let line = computer_line(10_000_000, &row);
+        assert!(
+            line.starts_with("This computer · Up to date · last save or apply "),
+            "{line}"
+        );
+        assert!(!line.contains("Not heard from yet"));
+    }
+
+    #[test]
+    fn restore_is_hidden_on_the_current_entry_and_on_add_ons() {
+        let entry = |current: bool, restorable: bool, kind: Kind| HistoryEntry {
+            info: SnapshotInfo { kind, ..snap(1) },
+            is_current: current,
+            restorable,
+            linked_addons: None,
+            restore_of: None,
+            protected_by_link: false,
+            conflict: false,
+            is_base: false,
+        };
+        assert!(offers_restore(&entry(false, true, Kind::Settings), true));
+        assert!(!offers_restore(&entry(true, true, Kind::Settings), true));
+        assert!(!offers_restore(&entry(false, false, Kind::Settings), true));
+        assert!(!offers_restore(&entry(false, true, Kind::Addons), true));
+        assert!(!offers_restore(&entry(false, true, Kind::Settings), false));
+    }
+
+    #[test]
+    fn ending_the_program_is_always_named_quit() {
+        assert_eq!(QUIT_LABEL, "Quit WoW Sync");
+        assert!(!QUIT_LABEL.contains("Close") && !QUIT_LABEL.contains("Exit"));
+    }
+
+    #[test]
+    fn a_snapshot_of_one_file_says_1_file() {
+        let one = snapshot_line(10_000, &snap(9_000));
+        assert!(one.ends_with(" 1 file"), "{one}");
+        let mut many = snap(9_000);
+        many.files = 2;
+        assert!(snapshot_line(10_000, &many).ends_with(" 2 files"));
+        many.files = 0;
+        assert!(snapshot_line(10_000, &many).ends_with(" 0 files"));
     }
 }

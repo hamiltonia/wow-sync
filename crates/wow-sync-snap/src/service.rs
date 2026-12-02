@@ -42,10 +42,19 @@ impl ServiceOptions {
 use crate::engine::{Engine, Hub};
 use crate::error::SnapError;
 use crate::gate::SystemGate;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::thread::JoinHandle;
 use std::time::Instant;
+
+/// A lock whose holder panicked is still usable: the engine is reopened from disk after a panic.
+fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const PANIC_TEXT: &str =
+    "Background work stopped unexpectedly and was restarted from the saved setup.";
 
 struct Shared {
     engine: Mutex<Engine>,
@@ -81,17 +90,25 @@ impl Service {
             .spawn(move || loop {
                 {
                     let (m, cv) = &s2.wake;
-                    let mut woke = m.lock().unwrap();
+                    let mut woke = lk(m);
                     if !*woke && !s2.quit.load(Ordering::Relaxed) {
-                        woke = cv.wait_timeout(woke, poll).unwrap().0;
+                        woke = cv
+                            .wait_timeout(woke, poll)
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0;
                     }
                     *woke = false;
                 }
                 if s2.quit.load(Ordering::Relaxed) {
                     return;
                 }
-                if let Ok(mut e) = s2.engine.try_lock() {
-                    e.tick();
+                let mut e = match s2.engine.try_lock() {
+                    Ok(e) => e,
+                    Err(TryLockError::Poisoned(p)) => p.into_inner(),
+                    Err(TryLockError::WouldBlock) => continue,
+                };
+                if catch_unwind(AssertUnwindSafe(|| e.tick())).is_err() {
+                    Self::recover(&s2, &mut e);
                 }
             })
             .map_err(|e| SnapError::Refused(format!("Could not start the background work: {e}")))?;
@@ -101,12 +118,26 @@ impl Service {
         })
     }
 
+    /// After a panic: drop whatever the failed work left and read everything from disk again.
+    fn recover(shared: &Shared, e: &mut Engine) {
+        (shared.hub.log)(PANIC_TEXT);
+        shared.hub.cancel.store(false, Ordering::Relaxed);
+        *lk(&shared.hub.running) = None;
+        let _ = catch_unwind(AssertUnwindSafe(|| e.reload()));
+    }
+
     fn with<T>(&self, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
         if self.shared.hub.stopping.load(Ordering::Relaxed) {
             return Err(SnapError::Cancelled);
         }
-        let mut e = self.shared.engine.lock().unwrap();
-        let r = f(&mut e);
+        let mut e = lk(&self.shared.engine);
+        let r = match catch_unwind(AssertUnwindSafe(|| f(&mut e))) {
+            Ok(r) => r,
+            Err(_) => {
+                Self::recover(&self.shared, &mut e);
+                Err(SnapError::Refused(PANIC_TEXT.into()))
+            }
+        };
         drop(e);
         self.poke();
         r
@@ -114,13 +145,13 @@ impl Service {
 
     fn poke(&self) {
         let (m, cv) = &self.shared.wake;
-        *m.lock().unwrap() = true;
+        *lk(m) = true;
         cv.notify_all();
     }
 
     /// Cheap and never blocked by running work.
     pub fn status(&self) -> StatusSnapshot {
-        self.shared.hub.status.lock().unwrap().clone()
+        lk(&self.shared.hub.status).clone()
     }
 
     /// Re-reads the configuration after `Setup` changed it.
@@ -131,8 +162,10 @@ impl Service {
     /// Asks for a check soon; does not wait.
     pub fn check_now(&self) {
         // The engine lock may be held by a running operation; the worker marks it when free.
-        if let Ok(mut e) = self.shared.engine.try_lock() {
-            e.check_now();
+        match self.shared.engine.try_lock() {
+            Ok(mut e) => e.check_now(),
+            Err(TryLockError::Poisoned(p)) => p.into_inner().check_now(),
+            Err(TryLockError::WouldBlock) => {}
         }
         self.poke();
     }
@@ -220,10 +253,68 @@ impl Service {
                 return StopReport {
                     waited_ms: t0.elapsed().as_millis() as u64,
                     finished: false,
-                    waiting_for: self.shared.hub.running.lock().unwrap().clone(),
+                    waiting_for: lk(&self.shared.hub.running).clone(),
                 };
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wow_sync_adapters::testkit::TempDir;
+
+    #[test]
+    fn looking_things_up_never_waits_for_or_interrupts_a_running_pass() {
+        let t = TempDir::new();
+        let o = ServiceOptions::new(t.path().join("state"), Arc::new(|_| {}), Arc::new(|_| {}));
+        let svc = Service::start(o).unwrap();
+        let running = lk(&svc.shared.engine);
+        let t0 = Instant::now();
+        let _ = svc.status();
+        svc.check_now();
+        assert!(
+            t0.elapsed() < Duration::from_secs(2),
+            "lookups returned while work held the engine"
+        );
+        assert!(
+            !svc.shared.hub.cancel.load(Ordering::Relaxed),
+            "a lookup does not ask the running work to stop"
+        );
+        drop(running);
+        svc.stop(Duration::from_secs(2));
+    }
+
+    #[test]
+    fn a_panic_in_a_command_is_reported_and_the_service_keeps_working() {
+        let t = TempDir::new();
+        let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+        let l2 = lines.clone();
+        let mut o = ServiceOptions::new(
+            t.path().join("state"),
+            Arc::new(move |s| lk(&l2).push(s.to_string())),
+            Arc::new(|_| {}),
+        );
+        o.poll_interval = Duration::from_millis(20);
+        let svc = Service::start(o).unwrap();
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let r: Result<()> = svc.with(|_| panic!("boom"));
+        std::panic::set_hook(hook);
+        assert!(
+            matches!(r, Err(SnapError::Refused(ref m)) if m == PANIC_TEXT),
+            "{r:?}"
+        );
+        assert!(lk(&lines).iter().any(|l| l == PANIC_TEXT));
+        assert!(
+            svc.with(|e| Ok(e.status().enrolled)).is_ok(),
+            "the engine was reopened and answers again"
+        );
+        assert!(!lk(&lines)
+            .iter()
+            .any(|l| l.contains(':') && l.contains('\\')));
+        svc.stop(Duration::from_secs(2));
     }
 }

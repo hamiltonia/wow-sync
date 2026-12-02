@@ -129,6 +129,9 @@ pub struct VState {
     pub conflict: Option<ConflictState>,
     /// This computer's last add-ons save (for "replaced by a later save").
     pub last_saved: Option<String>,
+    /// When this computer last saved, shared or applied a snapshot (0 = never).
+    #[serde(default)]
+    pub last_sync_unix_ms: i64,
 }
 
 pub fn vstate_path(state_dir: &Path, folder: &str) -> PathBuf {

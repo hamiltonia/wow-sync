@@ -2,13 +2,35 @@
 # Each [[case]] maps an acceptance/case ID to libtest names (as printed by
 # `cargo test`, e.g. "module::test_name") that must run, not be ignored, and pass.
 
-# R2-core (crates/wow-sync-core), design/tests.md section 3 plus the F-02 re-verification test.
+# R-02 and A-46 (crates/wow-sync-snap variant identity), re-pointed from wow-sync-core in R13-fix1.
 [[case]]
-id = "R-02:core"
+id = "R-02:snap"
 tier = "offline"
 tests = [
     "bpsv::tests::parses_header_and_rows",
     "bpsv::tests::wrong_field_count_is_unparseable",
+    "variant::tests::forever_metadata_is_recognized",
+    "variant::tests::flavor_build_info_disagreement_refused",
+    "variant::tests::missing_flavor_info_refused",
+    "variant::tests::inactive_product_refused",
+    "variant::tests::ambiguous_build_rows_refused",
+    "variant::tests::known_product_in_wrong_folder_refused",
+    "variant::tests::invalid_product_code_refused",
+    "variant::tests::unfamiliar_product_requires_confirmation",
+    "variant::tests::wowf_label_is_forever_not_classic_era",
+]
+
+[[case]]
+id = "A-46:snap"
+tier = "offline"
+tests = [
+    "variant::tests::refused_metadata_cannot_be_confirmed_even_with_full_consent",
+    "variant::tests::consent_alone_does_not_confirm",
+    "variant::tests::stale_digest_rejected",
+    "variant::tests::enrolled_version_stops_for_a_changed_product_folder_or_class",
+    "variant::tests::unmarked_install_is_accepted_by_default",
+    "variant::tests::required_policy_refuses_missing_wrong_or_bom_prefixed_markers",
+    "variant::tests::refusal_text_is_plain_and_names_no_internals",
 ]
 
 # A-39: the verifier itself must detect false greens.
@@ -532,3 +554,29 @@ tests = [
     "app::tests::the_quit_sheet_is_outside_the_scrolled_content",
 ]
 # <<< section: R13-app
+
+# >>> section: R13-fix1
+[[case]]
+id = "R13-fix1:engine-progress-setup-and-recovery"
+tier = "offline"
+tests = [
+    "snap_progress_counts_files_and_bytes_while_saving_and_applying",
+    "snap_second_first_start_refuses_an_existing_group_name_and_joining_it_makes_one_group",
+    "snap_this_computers_row_carries_its_last_save_or_apply_time",
+    "snap_an_unreadable_enrollment_starts_unenrolled_and_offers_setup_again",
+    "service::tests::a_panic_in_a_command_is_reported_and_the_service_keeps_working",
+    "service::tests::looking_things_up_never_waits_for_or_interrupts_a_running_pass",
+]
+
+[[case]]
+id = "R13-fix1:app-wording-and-buttons"
+tier = "offline"
+tests = [
+    "model::tests::saving_progress_reads_files_and_bytes",
+    "model::tests::this_computer_shows_its_own_state_and_last_save_or_apply",
+    "model::tests::restore_is_hidden_on_the_current_entry_and_on_add_ons",
+    "model::tests::a_snapshot_of_one_file_says_1_file",
+    "model::tests::ending_the_program_is_always_named_quit",
+    "backend::tests::a_command_that_panics_reports_an_error_and_frees_the_buttons",
+]
+# <<< section: R13-fix1

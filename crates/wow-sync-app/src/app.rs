@@ -1410,7 +1410,7 @@ impl Shell {
         let open = MenuItem::new("Open WoW Sync", true, None);
         let save = MenuItem::new("Save add-ons…", l.save_on, None);
         let check = MenuItem::new("Check now", l.check_on, None);
-        let quit = MenuItem::new("Quit WoW Sync", true, None);
+        let quit = MenuItem::new(model::QUIT_LABEL, true, None);
         let sep = PredefinedMenuItem::separator();
         let _ = menu.append_items(&[&head, &open, &save, &check, &sep, &quit]);
         let px = crate::art::tray_rgba(model::tray_shape(&self.status));
@@ -1839,7 +1839,13 @@ impl Render for Shell {
 
         let body: AnyElement = if setup_mode {
             let sheet = self.sheet_view(cx);
-            let quit = self.btn("quit-window", "Quit WoW Sync", Bk::Secondary, Act::Quit, cx);
+            let quit = self.btn(
+                "quit-window",
+                model::QUIT_LABEL,
+                Bk::Secondary,
+                Act::Quit,
+                cx,
+            );
             div()
                 .size_full()
                 .flex()
@@ -2100,7 +2106,13 @@ impl Shell {
                 .child(SharedString::from(p.title()));
             col = col.child(row);
         }
-        let quit = self.btn("quit-window", "Quit WoW Sync", Bk::Secondary, Act::Quit, cx);
+        let quit = self.btn(
+            "quit-window",
+            model::QUIT_LABEL,
+            Bk::Secondary,
+            Act::Quit,
+            cx,
+        );
         col.child(div().flex_1()).child(quit).into_any_element()
     }
 
@@ -2169,7 +2181,7 @@ impl Shell {
             Sheet::FirstClose => (
                 "WoW Sync keeps running in the tray and keeps your add-ons in sync. To stop it, choose Quit WoW Sync from the tray menu.".to_string(),
                 ("Hide window".to_string(), Act::SheetHide),
-                Some(("Quit WoW Sync".to_string(), Act::SheetQuit)),
+                Some((model::QUIT_LABEL.to_string(), Act::SheetQuit)),
             ),
             Sheet::Quit(_) if self.quit_pending => (
                 "Stopping safely, then WoW Sync closes.".to_string(),

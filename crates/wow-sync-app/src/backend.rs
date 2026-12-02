@@ -141,7 +141,14 @@ impl Backend {
         );
         let label = label.to_string();
         std::thread::spawn(move || {
-            let result = f(&svc, &dir).map_err(|e| e.to_string());
+            // A panicking command still reports and frees its buttons.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&svc, &dir)))
+                .unwrap_or_else(|_| {
+                    Err(SnapError::Refused(
+                        "That did not finish: something went wrong inside WoW Sync.".into(),
+                    ))
+                })
+                .map_err(|e| e.to_string());
             lock(&inbox).push(Outcome { label, result });
             pending.fetch_sub(1, Ordering::SeqCst);
         });
@@ -184,4 +191,30 @@ pub fn history_both(svc: &Service, variant: &str) -> Result<Payload, SnapError> 
         addons: svc.history(variant, Kind::Addons)?,
         settings: svc.history(variant, Kind::Settings)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wow_sync_adapters::testkit::TempDir;
+
+    #[test]
+    fn a_command_that_panics_reports_an_error_and_frees_the_buttons() {
+        let t = TempDir::new();
+        let be = Backend::start(&t.path().join("state"), |_| {}).unwrap();
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        be.run("Probe", |_, _| panic!("boom"));
+        let t0 = Instant::now();
+        while be.pending() > 0 && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::panic::set_hook(hook);
+        assert_eq!(be.pending(), 0, "the buttons are free again");
+        let out = be.take_outcomes();
+        assert_eq!(out.len(), 1);
+        let err = out[0].result.as_ref().unwrap_err();
+        assert!(!err.contains("boom"), "{err}");
+        let _ = be.stop(Duration::from_secs(2));
+    }
 }

@@ -26,6 +26,15 @@ pub struct ArchiveInfo {
     pub bytes: u64,
 }
 
+/// How far a long step is: files and bytes done and (when known) in total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub files_done: u64,
+    pub files_total: u64,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+}
+
 /// What an archive may contain, from its description.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -129,7 +138,7 @@ pub fn create(
     manifest: &Manifest,
     dest: &Path,
     cancel: &AtomicBool,
-    tick: &mut dyn FnMut(u64, u64),
+    tick: &mut dyn FnMut(Counts),
 ) -> Result<ArchiveInfo> {
     let total = manifest.bytes();
     let r = create_inner(src, manifest, dest, cancel, tick, total);
@@ -144,7 +153,7 @@ fn create_inner(
     manifest: &Manifest,
     dest: &Path,
     cancel: &AtomicBool,
-    tick: &mut dyn FnMut(u64, u64),
+    tick: &mut dyn FnMut(Counts),
     total: u64,
 ) -> Result<ArchiveInfo> {
     let mut seen = HashSet::new();
@@ -166,6 +175,8 @@ fn create_inner(
     let enc = zstd::stream::write::Encoder::new(hw, LEVEL).map_err(SnapError::from)?;
     let mut tar = tar::Builder::new(enc);
     let mut done = 0u64;
+    let files_total = manifest.files();
+    let mut files_done = 0u64;
     for e in &manifest.entries {
         cancelled(cancel)?;
         let mut h = tar::Header::new_gnu();
@@ -190,7 +201,14 @@ fn create_inner(
         h.set_mode(0o644);
         h.set_size(e.size);
         h.set_mtime((e.mtime_ns.max(0) / 1_000_000_000) as u64);
-        let mut t = |d: u64| tick(d, total);
+        let mut t = |d: u64| {
+            tick(Counts {
+                files_done,
+                files_total,
+                bytes_done: d,
+                bytes_total: total,
+            })
+        };
         let mut rd = FileReader {
             f,
             read: 0,
@@ -213,7 +231,14 @@ fn create_inner(
         if read != e.size {
             return Err(changed(&e.path));
         }
+        files_done += 1;
     }
+    tick(Counts {
+        files_done,
+        files_total,
+        bytes_done: done,
+        bytes_total: total,
+    });
     let enc = tar.into_inner().map_err(SnapError::from)?;
     let mut hw = enc.finish().map_err(SnapError::from)?;
     hw.flush().map_err(SnapError::from)?;
@@ -241,11 +266,7 @@ fn changed(path: &str) -> SnapError {
 }
 
 /// SHA-256 of a whole file, streamed.
-pub fn hash_file(
-    path: &Path,
-    cancel: &AtomicBool,
-    tick: &mut dyn FnMut(u64, u64),
-) -> Result<String> {
+pub fn hash_file(path: &Path, cancel: &AtomicBool, tick: &mut dyn FnMut(Counts)) -> Result<String> {
     let mut f = std::fs::File::open(path).map_err(|e| io_at(path, &e))?;
     let total = f.metadata().map(|m| m.len()).unwrap_or(0);
     let mut h = Sha256::new();
@@ -259,7 +280,11 @@ pub fn hash_file(
         }
         h.update(&buf[..n]);
         done += n as u64;
-        tick(done, total);
+        tick(Counts {
+            bytes_done: done,
+            bytes_total: total,
+            ..Counts::default()
+        });
     }
     Ok(hex(&h.finalize()))
 }
@@ -273,7 +298,7 @@ pub fn extract(
     limits: Limits,
     filter: Filter,
     cancel: &AtomicBool,
-    tick: &mut dyn FnMut(u64, u64),
+    tick: &mut dyn FnMut(Counts),
 ) -> Result<ArchiveInfo> {
     let f = std::fs::File::open(archive).map_err(|e| io_at(archive, &e))?;
     let dec = zstd::stream::read::Decoder::new(f).map_err(corrupt)?;
@@ -341,8 +366,19 @@ pub fn extract(
                     out.write_all(&buf[..n]).map_err(|e| io_at(&target, &e))?;
                     left -= n as u64;
                     bytes += n as u64;
-                    tick(bytes, limits.bytes);
+                    tick(Counts {
+                        files_done: files - 1,
+                        files_total: limits.files,
+                        bytes_done: bytes,
+                        bytes_total: limits.bytes,
+                    });
                 }
+                tick(Counts {
+                    files_done: files,
+                    files_total: limits.files,
+                    bytes_done: bytes,
+                    bytes_total: limits.bytes,
+                });
                 if mtime > 0 {
                     let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(mtime);
                     let _ = out.set_modified(t);
@@ -373,7 +409,7 @@ mod tests {
     use crate::manifest::walk;
     use wow_sync_adapters::testkit::TempDir;
 
-    fn no_tick(_: u64, _: u64) {}
+    fn no_tick(_: Counts) {}
 
     fn sample(t: &TempDir) -> std::path::PathBuf {
         let root = t.join("src");
