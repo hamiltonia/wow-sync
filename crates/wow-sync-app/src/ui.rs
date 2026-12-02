@@ -1,6 +1,6 @@
 //! Small widget helpers. Every size goes through `u` so `--zoom 1.5` simulates 150 % app scale.
 
-use crate::model::Icon;
+use crate::art::Icon;
 use gpui::{prelude::*, px, rgb, svg, Pixels, Svg};
 use std::sync::atomic::{AtomicU32, Ordering};
 

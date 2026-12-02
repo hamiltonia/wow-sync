@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-wow-sync-adapters = { version = "0.4.1", path = "../wow-sync-adapters" }
+wow-sync-adapters = { version = "0.5.0", path = "../wow-sync-adapters" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -18,4 +18,4 @@ tar = { version = "=0.4.46", default-features = false }
 zstd = { version = "=0.14.5", default-features = false }
 
 [dev-dependencies]
-wow-sync-adapters = { version = "0.4.1", path = "../wow-sync-adapters", features = ["testkit"] }
+wow-sync-adapters = { version = "0.5.0", path = "../wow-sync-adapters", features = ["testkit"] }

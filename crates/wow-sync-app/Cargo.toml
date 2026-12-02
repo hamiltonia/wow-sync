@@ -1,6 +1,6 @@
 [package]
 name = "wow-sync-app"
-description = "WoW Sync app: GPUI window, tray, setup and sync status wired to the runtime"
+description = "WoW Sync app: GPUI window, tray and setup on the snapshot engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,13 +16,18 @@ name = "devkit"
 path = "src/bin/devkit.rs"
 
 [dependencies]
-wow-sync-runtime = { version = "0.4.1", path = "../wow-sync-runtime" }
-wow-sync-core = { version = "0.4.1", path = "../wow-sync-core" }
+wow-sync-snap = { version = "0.5.0", path = "../wow-sync-snap" }
+wow-sync-adapters = { version = "0.5.0", path = "../wow-sync-adapters" }
+serde = { workspace = true }
+serde_json = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
 tray-icon = { workspace = true }
 raw-window-handle = { workspace = true }
 png = { workspace = true }
+
+[dev-dependencies]
+wow-sync-adapters = { version = "0.5.0", path = "../wow-sync-adapters", features = ["testkit"] }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = { workspace = true }

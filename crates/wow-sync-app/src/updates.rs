@@ -2,15 +2,14 @@
 //! the attempt time persisted before any request is made. A check never downloads, installs or
 //! touches game or install files; it only records a result.
 
+use crate::update::{
+    due, release_page_url, SemVer, UpdateCheckState, UpdateFailKind, UpdateResult, ValidatedTag,
+    CHECKING, CHECK_INTERVAL_MS, MANUAL_DEBOUNCE_MS,
+};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use wow_sync_adapters::localstate::LocalState;
 use wow_sync_adapters::update_http::{FetchError, ReleaseSource};
-use wow_sync_core::notice::{fingerprint, NoticeEvent, NoticeKey, NoticeKind, NoticeScope};
-use wow_sync_core::update::{
-    due, release_page_url, SemVer, UpdateCheckState, UpdateFailKind, UpdateResult, ValidatedTag,
-    CHECKING, CHECK_INTERVAL_MS, MANUAL_DEBOUNCE_MS,
-};
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub type ActivitySink = Arc<dyn Fn(&str) + Send + Sync>;
@@ -209,7 +208,8 @@ impl UpdateService {
         Started::Started
     }
 
-    /// Blocks until no check is in flight (tests and shutdown).
+    /// Blocks until no check is in flight.
+    #[cfg(test)]
     pub fn wait_idle(&self) {
         let mut s = self.lock();
         while s.in_flight.is_some() {
@@ -218,6 +218,7 @@ impl UpdateService {
     }
 
     /// The newest finished check's result; `None` before any.
+    #[cfg(test)]
     pub fn last_result(&self) -> Option<UpdateResult> {
         self.lock().check.last_result.clone()
     }
@@ -242,38 +243,6 @@ impl UpdateService {
             available_tag,
             release_url,
             last_attempt_unix_ms: s.check.last_attempt_unix_ms,
-        }
-    }
-
-    /// The notification event for a newer release not yet notified, and the key that stays open
-    /// while any release is available.
-    pub fn notice_event(&self) -> (Option<NoticeEvent>, Option<NoticeKey>) {
-        let s = self.lock();
-        let Some(UpdateResult::Available { tag, .. }) = &s.check.last_result else {
-            return (None, None);
-        };
-        let key = NoticeKey {
-            kind: NoticeKind::AppUpdate,
-            scope: NoticeScope::Update(tag.clone()),
-        };
-        let event = (s.check.notified_tag.as_deref() != Some(tag.as_str())).then(|| NoticeEvent {
-            key: key.clone(),
-            fingerprint: fingerprint(tag.as_bytes()),
-            name: format!("Version {}", tag.strip_prefix('v').unwrap_or(tag)),
-        });
-        (event, Some(key))
-    }
-
-    /// Records that `tag` was announced, so it is not announced again.
-    pub fn note_notified(&self, tag: &str) {
-        let mut s = self.lock();
-        if ValidatedTag::parse(tag).is_none() {
-            return;
-        }
-        let mut next = s.check.clone();
-        next.notified_tag = Some(tag.to_string());
-        if self.inner.store.write_update_check(&next.encode()).is_ok() {
-            s.check = next;
         }
     }
 }
@@ -423,7 +392,6 @@ mod tests {
         );
         assert!(r.log.lock().unwrap().is_empty());
         assert!(s.view().available_tag.is_none());
-        assert_eq!(s.notice_event(), (None, None));
     }
 
     #[test]
@@ -554,32 +522,6 @@ mod tests {
     }
 
     #[test]
-    fn notice_event_is_raised_once_per_release_tag() {
-        let r = rig();
-        let s = r.service(Arc::new(FakeReleases::new(vec![Ok(release("v0.2.0"))])));
-        assert_eq!(s.notice_event(), (None, None));
-        s.check_now();
-        s.wait_idle();
-        let (ev, open) = s.notice_event();
-        let ev = ev.unwrap();
-        assert_eq!(ev.key.kind, NoticeKind::AppUpdate);
-        assert_eq!(ev.key.scope, NoticeScope::Update("v0.2.0".into()));
-        assert_eq!(ev.name, "Version 0.2.0");
-        assert_eq!(open, Some(ev.key));
-        s.note_notified("not a tag");
-        assert!(s.notice_event().0.is_some(), "an invalid tag is ignored");
-        s.note_notified("v0.2.0");
-        let (ev, open) = s.notice_event();
-        assert!(
-            ev.is_none() && open.is_some(),
-            "still open, not announced again"
-        );
-        // Survives a restart.
-        let s2 = r.service(Arc::new(FakeReleases::new(vec![])));
-        assert!(s2.notice_event().0.is_none());
-    }
-
-    #[test]
     fn a_check_leaves_every_file_outside_the_state_directory_untouched() {
         let r = rig();
         let install = r._t.path().join("install");
@@ -612,10 +554,6 @@ mod tests {
             .join("..")
             .join("wow-sync-adapters")
             .join("src");
-        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("wow-sync-core")
-            .join("src");
         let banned = [
             concat!("std::", "fs"),
             concat!("current", "_exe"),
@@ -626,7 +564,7 @@ mod tests {
         for p in [
             dir.join("updates.rs"),
             adapters.join("update_http.rs"),
-            core.join("update.rs"),
+            dir.join("update.rs"),
         ] {
             let text = std::fs::read_to_string(&p).unwrap();
             // Only the part before the test module is the shipped code.

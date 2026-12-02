@@ -1,57 +1,41 @@
-//! WoW Sync. Normal start reads the remembered setup, or detects the game and Dropbox
-//! read-only and shows the setup guide.
+//! WoW Sync. A normal start reads the remembered setup, or detects the game and Dropbox
+//! read-only and shows the setup form.
 //!
 //! Developer mode runs on the install you point it at (use a copy or a synthetic one):
-//!   wow-sync --dev --install <root> [--provider <dir>] [--state <dir>] [--name N]
-//!            [--folder _forever_] [--start-hidden] [--interval-ms N] [--recent-ms N]
-//!            [--crash-after N] [--hide-after-secs N]
-//! Window-state options for evidence: --theme --page --detail --sheet --setup-step --filter --zoom.
+//!   wow-sync --dev --install <root> --state <dir> --provider <dir> [--name N]
+//!            [--folder _forever_] [--start-hidden] [--hide-after-secs N]
+//! Window-state options for evidence: --theme --page --zoom.
 //! The diagnostic log is on by default: <state dir>\logs\wow-sync.log (rotated to .1 at 1 MiB;
 //! the state dir is %LOCALAPPDATA%\WoWSync\state, or --state). $WOWSYNC_LOG overrides the path.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod about_ui;
 mod app;
+mod art;
 mod assets;
 mod backend;
 mod brand;
-mod change_ui;
-mod computer_group;
-mod computers_ui;
 mod consent;
-mod decisions_ui;
 mod diag_log;
-mod features;
-mod history_ui;
 mod log_tail;
 mod log_ui;
 mod model;
-mod notice;
 mod pages;
 mod platform;
-mod progress_ui;
-mod recovery_ui;
-mod removed_ui;
-mod rollback_ui;
-mod settings_ui;
-mod setup;
 mod theme;
 mod ui;
+mod update;
+mod updates;
 mod win;
-mod world;
 
 use std::path::PathBuf;
-use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use gpui::{px, size, AppContext, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions};
+use wow_sync_snap::{EnrollRequest, GroupChoice, Setup};
 
 use app::{Args, Shell};
-use backend::{BackendOptions, Shared, SharedState, Target};
-use model::{Filter, Page, FILTERS};
+use backend::Backend;
+use model::Page;
 use theme::ThemeChoice;
-use world::{Install, SetupData};
 
 struct Cli {
     args: Args,
@@ -60,11 +44,16 @@ struct Cli {
     install: Option<PathBuf>,
     provider: Option<PathBuf>,
     state: Option<PathBuf>,
-    name: Option<String>,
     folder: String,
-    interval_ms: u64,
-    recent_ms: u64,
-    crash_after: Option<usize>,
+}
+
+fn computer_name() -> String {
+    #[cfg(windows)]
+    let name = std::env::var("COMPUTERNAME").ok();
+    #[cfg(not(windows))]
+    let name = platform::host_name();
+    name.filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "This computer".into())
 }
 
 fn parse() -> Cli {
@@ -75,54 +64,28 @@ fn parse() -> Cli {
             .and_then(|i| v.get(i + 1))
             .cloned()
     };
-    let filter = val("--filter").and_then(|s| {
-        let s = s.to_ascii_lowercase().replace(['-', ' '], "");
-        FILTERS
-            .iter()
-            .copied()
-            .find(|f: &Filter| f.label().to_ascii_lowercase().replace(['-', ' '], "") == s)
-    });
+    let dev = v.iter().any(|a| a == "--dev");
     Cli {
         args: Args {
             theme: val("--theme")
                 .and_then(|s| ThemeChoice::parse(&s))
                 .unwrap_or(ThemeChoice::System),
             page: val("--page").and_then(|s| Page::parse(&s)),
-            detail: val("--detail"),
-            sheet: val("--sheet"),
-            filter,
-            setup_step: val("--setup-step").and_then(|s| s.parse().ok()),
             start_hidden: v.iter().any(|a| a == "--start-hidden"),
             hide_after: val("--hide-after-secs").and_then(|s| s.parse().ok()),
-            dev: None,
+            dev,
+            computer_name: val("--name").unwrap_or_else(computer_name),
         },
         zoom: val("--zoom")
             .and_then(|s| s.parse::<f32>().ok())
             .unwrap_or(1.0)
             .clamp(0.75, 3.0),
-        dev: v.iter().any(|a| a == "--dev"),
+        dev,
         install: val("--install").map(PathBuf::from),
         provider: val("--provider").map(PathBuf::from),
         state: val("--state").map(PathBuf::from),
-        name: val("--name"),
         folder: val("--folder").unwrap_or_else(|| "_forever_".into()),
-        interval_ms: val("--interval-ms")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(5000),
-        recent_ms: val("--recent-ms")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(2000),
-        crash_after: val("--crash-after").and_then(|s| s.parse().ok()),
     }
-}
-
-fn computer_name() -> String {
-    #[cfg(windows)]
-    let name = std::env::var("COMPUTERNAME").ok();
-    #[cfg(not(windows))]
-    let name = platform::host_name();
-    name.filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "This computer".into())
 }
 
 fn state_dir() -> PathBuf {
@@ -136,85 +99,47 @@ fn state_dir() -> PathBuf {
     base.join("WoWSync").join("state")
 }
 
-fn install_row(root: &std::path::Path, folder: &str) -> Install {
-    Install {
-        identity: folder.trim_matches('_').replace('_', " "),
-        folder: folder.to_string(),
-        build: String::new(),
-        root: root.to_path_buf(),
-        recognised: false,
-        inspected: false,
-        refused: None,
-        can_retry: false,
-        test_mode_blocked: false,
-        eligible: Vec::new(),
-        blocked: Vec::new(),
+/// Developer mode skips the setup form: it enrols the given install against the given
+/// provider folder, joining the first group found there.
+fn dev_enroll(state: &std::path::Path, cli: &Cli) {
+    let (Some(root), Some(provider)) = (&cli.install, &cli.provider) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(provider);
+    let Ok(setup) = Setup::open(state) else {
+        app::log_error("dev: could not open the setup state");
+        return;
+    };
+    if setup.config().is_some() {
+        return;
     }
-}
-
-/// Read-only detection of the game installs and of Dropbox (UG-24). Every place looked at is
-/// written to the diagnostic log with its result.
-fn detect(computer: &str) -> SetupData {
-    let found = wow_sync_runtime::discover_wow();
-    let letters: String = found.drives.iter().collect();
-    app::log(&format!("searching local fixed drives: {letters}"));
-    match &found.battlenet {
-        None => app::log("Battle.net product.db: not found, unreadable or too large"),
-        Some(p) => {
-            app::log(&format!("Battle.net product.db: {} game path(s)", p.len()));
-            for path in p {
-                app::log(&format!("Battle.net product.db path: {}", path.display()));
-            }
-        }
-    }
-    for p in &found.probes {
-        app::log(&format!(
-            "probe [{}] {}: {}",
-            p.source,
-            p.path.display(),
-            p.result.word()
-        ));
-    }
-    let mut installs: Vec<Install> = found
-        .installs
-        .iter()
-        .flat_map(|d| {
-            d.variants
-                .iter()
-                .map(|v| install_row(&d.root, v))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    setup::usable_first(&mut installs);
-    app::log(&format!(
-        "game detection: {} install row(s) from {} probe(s)",
-        installs.len(),
-        found.probes.len()
-    ));
-    let info_files = wow_sync_runtime::dropbox_info_files();
-    let all = wow_sync_runtime::find_dropbox(&info_files, &wow_sync_runtime::dropbox_defaults());
-    let dropbox = all.into_iter().next();
-    match &dropbox {
-        Some(p) => app::log(&format!("Dropbox found: {}", p.display())),
-        None => app::log_warn("Dropbox not found in its info files or the default folder"),
-    }
-    SetupData {
-        dropbox: dropbox.as_ref().map(|p| p.display().to_string()),
-        shared_root: dropbox.map(|p| p.join("WoW Sync")),
-        online_only: false,
-        installs,
-        groups: Vec::new(),
-        computer: computer.to_string(),
+    let group = Setup::list_groups(provider)
+        .into_iter()
+        .next()
+        .map(|g| GroupChoice::Join { group: g.group })
+        .unwrap_or(GroupChoice::New {
+            name: "My add-ons".into(),
+        });
+    let req = EnrollRequest {
+        dropbox: provider.clone(),
+        install_root: root.clone(),
+        folder: cli.folder.clone(),
+        group,
+        computer_name: cli.args.computer_name.clone(),
+        confirmation: None,
+    };
+    match setup.enroll(req) {
+        Ok(i) => app::log(&format!("dev: enrolled in group {}", i.group)),
+        Err(e) => app::log_error(&format!("dev: enrol failed: {e}")),
     }
 }
 
 fn main() {
     std::panic::set_hook(Box::new(|info| app::log_error(&format!("PANIC {info}"))));
-    let mut cli = parse();
+    let cli = parse();
     ui::set_zoom(cli.zoom);
 
     let developer = cli.dev && cli.install.is_some();
-    let computer = cli.name.clone().unwrap_or_else(computer_name);
     let state = cli.state.clone().unwrap_or_else(|| {
         if developer {
             std::env::temp_dir().join(format!("wowsync-state-{}", std::process::id()))
@@ -243,58 +168,21 @@ fn main() {
         return;
     };
 
-    let (target, setup) = if developer {
-        let root = cli.install.clone().unwrap_or_default();
-        let provider = cli.provider.clone().unwrap_or_else(|| {
-            std::env::temp_dir().join(format!("wowsync-provider-{}", std::process::id()))
-        });
-        let _ = std::fs::create_dir_all(&provider);
-        let t = Target {
-            install_root: root.clone(),
-            variant_folder: cli.folder.clone(),
-            shared_root: provider.clone(),
-        };
-        let data = SetupData {
-            dropbox: Some(provider.display().to_string()),
-            shared_root: Some(provider),
-            online_only: false,
-            installs: vec![install_row(&root, &cli.folder)],
-            groups: Vec::new(),
-            computer: computer.clone(),
-        };
-        (Some(t), Some(data))
-    } else {
-        let target = backend::load_target(&state);
-        // Only a computer with no saved enrollment needs the search before the window opens;
-        // an enrolled one starts syncing first (see `backend::detect_later`).
-        let setup = target.is_none().then(|| detect(&computer));
-        (target, setup)
+    if developer {
+        dev_enroll(&state, &cli);
+    }
+    let be = match Backend::start(&state, app::log) {
+        Ok(b) => b,
+        Err(e) => {
+            app::log_error(&format!("could not start the sync service: {e}"));
+            return;
+        }
     };
-    cli.args.dev = target.clone().filter(|_| developer);
+    let info = be.setup().ok().and_then(|s| s.computer_info());
+    app::log("sync service started");
 
-    let shared: SharedState = Arc::new(Mutex::new(Shared::default()));
-    let (wake_tx, _wake_rx) = channel::<()>();
-    let (cmd_tx, cmd_rx) = channel();
-    backend::spawn(
-        target,
-        setup,
-        BackendOptions {
-            interval: Duration::from_millis(cli.interval_ms),
-            crash_after: cli.crash_after,
-            state_dir: state,
-            display_name: computer,
-            app_version: env!("CARGO_PKG_VERSION").into(),
-            recent_ms: cli.recent_ms,
-            save_target: !developer,
-            os_services: !developer,
-        },
-        cmd_rx,
-        shared.clone(),
-        wake_tx,
-    );
-    app::log(&format!("sync thread started, dev={developer}"));
-
-    let args = cli.args;
+    let mut args = cli.args;
+    args.dev = developer;
     gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
@@ -315,7 +203,7 @@ fn main() {
                         ..Default::default()
                     },
                     move |window, cx| {
-                        cx.new(|cx| Shell::new(args, shared, Some(cmd_tx), show_event, window, cx))
+                        cx.new(|cx| Shell::new(args, be, info, show_event, window, cx))
                     },
                 )
                 .expect("open_window");

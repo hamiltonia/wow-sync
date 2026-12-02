@@ -32,7 +32,6 @@ impl Level {
 
 struct Sink {
     path: PathBuf,
-    state: PathBuf,
     profile: Option<String>,
     /// Folders the person chose, with the word the log shows instead.
     roots: Vec<(String, &'static str)>,
@@ -40,14 +39,7 @@ struct Sink {
 
 static SINK: OnceLock<Mutex<Sink>> = OnceLock::new();
 
-/// Makes the log show `label` (for example `<wow>`) wherever `path` appears. Later calls add
-/// folders; a folder changed in Settings keeps hiding its old location too.
-pub fn hide_root(path: &Path, label: &'static str) {
-    if let Some(m) = SINK.get() {
-        add_root(&mut lock(m).roots, path, label);
-    }
-}
-
+#[cfg(test)]
 fn add_root(roots: &mut Vec<(String, &'static str)>, path: &Path, label: &'static str) {
     let p = path
         .to_string_lossy()
@@ -228,15 +220,9 @@ pub fn init(state: &Path) {
     let profile = std::env::var("USERPROFILE").ok().filter(|s| !s.is_empty());
     let _ = SINK.set(Mutex::new(Sink {
         path,
-        state: state.to_path_buf(),
         profile,
         roots: Vec::new(),
     }));
-}
-
-/// The folder holding this instance's state and logs, once logging has started.
-pub fn state_dir() -> Option<PathBuf> {
-    SINK.get().map(|m| lock(m).state.clone())
 }
 
 /// The file the app is writing its log to, once logging has started.

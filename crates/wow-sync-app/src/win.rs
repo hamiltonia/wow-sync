@@ -17,38 +17,6 @@ mod imp {
         fn SetEvent(h: isize) -> i32;
         fn WaitForSingleObject(h: isize, ms: u32) -> u32;
         fn GetLastError() -> u32;
-        fn GetTimeZoneInformation(info: *mut TimeZoneInformation) -> u32;
-    }
-
-    #[repr(C)]
-    struct TimeZoneInformation {
-        bias: i32,
-        standard_name: [u16; 32],
-        standard_date: [u16; 8],
-        standard_bias: i32,
-        daylight_name: [u16; 32],
-        daylight_date: [u16; 8],
-        daylight_bias: i32,
-    }
-
-    /// Minutes to add to UTC to get local time (daylight saving included).
-    pub fn local_offset_minutes() -> i32 {
-        let mut t = TimeZoneInformation {
-            bias: 0,
-            standard_name: [0; 32],
-            standard_date: [0; 8],
-            standard_bias: 0,
-            daylight_name: [0; 32],
-            daylight_date: [0; 8],
-            daylight_bias: 0,
-        };
-        // SAFETY: `t` matches the Win32 TIME_ZONE_INFORMATION layout and outlives the call.
-        let id = unsafe { GetTimeZoneInformation(&mut t) };
-        match id {
-            1 => -(t.bias + t.standard_bias),
-            2 => -(t.bias + t.daylight_bias),
-            _ => -t.bias,
-        }
     }
 
     const SW_HIDE: i32 = 0;
@@ -100,6 +68,93 @@ mod imp {
         // SAFETY: `ev` is the event handle returned by `single_instance`.
         unsafe { WaitForSingleObject(ev, 0) == 0 }
     }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(key: isize, sub: *const u16, opts: u32, sam: u32, out: *mut isize) -> i32;
+        fn RegSetValueExW(
+            key: isize,
+            name: *const u16,
+            reserved: u32,
+            ty: u32,
+            data: *const u8,
+            len: u32,
+        ) -> i32;
+        fn RegQueryValueExW(
+            key: isize,
+            name: *const u16,
+            reserved: *mut u32,
+            ty: *mut u32,
+            data: *mut u8,
+            len: *mut u32,
+        ) -> i32;
+        fn RegDeleteValueW(key: isize, name: *const u16) -> i32;
+        fn RegCloseKey(key: isize) -> i32;
+    }
+
+    const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    const KEY_QUERY_VALUE: u32 = 0x1;
+    const KEY_SET_VALUE: u32 = 0x2;
+    const REG_SZ: u32 = 1;
+    const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    const RUN_VALUE: &str = "WoW Sync";
+
+    fn with_run_key<T>(sam: u32, f: impl FnOnce(isize) -> T) -> Option<T> {
+        let mut key: isize = 0;
+        // SAFETY: `key` is a valid out pointer; the key is closed before returning.
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, wide(RUN_KEY).as_ptr(), 0, sam, &mut key) != 0 {
+                return None;
+            }
+            let r = f(key);
+            RegCloseKey(key);
+            Some(r)
+        }
+    }
+
+    /// Whether this user's Run key starts WoW Sync at sign-in.
+    pub fn autostart_enabled() -> bool {
+        with_run_key(KEY_QUERY_VALUE, |key| {
+            let (mut ty, mut len) = (0u32, 0u32);
+            // SAFETY: a size-only query; all pointers are valid for the call.
+            unsafe {
+                RegQueryValueExW(
+                    key,
+                    wide(RUN_VALUE).as_ptr(),
+                    std::ptr::null_mut(),
+                    &mut ty,
+                    std::ptr::null_mut(),
+                    &mut len,
+                ) == 0
+                    && ty == REG_SZ
+            }
+        })
+        .unwrap_or(false)
+    }
+
+    /// Adds or removes this user's Run value. Returns whether the change was made.
+    pub fn set_autostart(on: bool, command: &str) -> bool {
+        with_run_key(KEY_SET_VALUE, |key| {
+            // SAFETY: the buffers outlive the calls and the byte length is of the wide buffer.
+            unsafe {
+                if on {
+                    let v = wide(command);
+                    RegSetValueExW(
+                        key,
+                        wide(RUN_VALUE).as_ptr(),
+                        0,
+                        REG_SZ,
+                        v.as_ptr() as *const u8,
+                        (v.len() * 2) as u32,
+                    ) == 0
+                } else {
+                    let r = RegDeleteValueW(key, wide(RUN_VALUE).as_ptr());
+                    r == 0 || r == 2
+                }
+            }
+        })
+        .unwrap_or(false)
+    }
 }
 
 #[cfg(not(windows))]
@@ -136,8 +191,11 @@ mod imp {
     pub fn show_requested(_ev: isize) -> bool {
         SHOW.swap(false, Ordering::SeqCst)
     }
-    pub fn local_offset_minutes() -> i32 {
-        crate::platform::local_offset_minutes()
+    pub fn autostart_enabled() -> bool {
+        false
+    }
+    pub fn set_autostart(_on: bool, _command: &str) -> bool {
+        false
     }
 }
 
@@ -160,7 +218,7 @@ pub fn take_visibility_request() -> Option<bool> {
     }
 }
 
-pub use imp::{local_offset_minutes, set_visible, show_requested, single_instance};
+pub use imp::{autostart_enabled, set_autostart, set_visible, show_requested, single_instance};
 
 /// Opens a folder in the system file manager. Returns false when it is not a folder or the
 /// file manager could not be started. The path is passed as one argument, never to a shell.
