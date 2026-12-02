@@ -74,6 +74,8 @@ fn parse() -> Cli {
             start_hidden: v.iter().any(|a| a == "--start-hidden"),
             hide_after: val("--hide-after-secs").and_then(|s| s.parse().ok()),
             dev,
+            lab: false,
+            lab_error: None,
             computer_name: val("--name").unwrap_or_else(computer_name),
         },
         zoom: val("--zoom")
@@ -101,17 +103,17 @@ fn state_dir() -> PathBuf {
 
 /// Developer mode skips the setup form: it enrols the given install against the given
 /// provider folder, joining the first group found there.
-fn dev_enroll(state: &std::path::Path, cli: &Cli) {
+fn dev_enroll(state: &std::path::Path, cli: &Cli) -> Option<String> {
     let (Some(root), Some(provider)) = (&cli.install, &cli.provider) else {
-        return;
+        return Some("--install and --provider are both needed".into());
     };
     let _ = std::fs::create_dir_all(provider);
     let Ok(setup) = Setup::open(state) else {
         app::log_error("dev: could not open the setup state");
-        return;
+        return Some("could not open the setup state".into());
     };
     if setup.config().is_some() {
-        return;
+        return None;
     }
     let group = Setup::list_groups(provider)
         .into_iter()
@@ -136,8 +138,14 @@ fn dev_enroll(state: &std::path::Path, cli: &Cli) {
         }
     }
     match result {
-        Ok(i) => app::log(&format!("dev: enrolled in group {}", i.group)),
-        Err(e) => app::log_error(&format!("dev: enrol failed: {e}")),
+        Ok(i) => {
+            app::log(&format!("dev: enrolled in group {}", i.group));
+            None
+        }
+        Err(e) => {
+            app::log_error(&format!("dev: enrol failed: {e}"));
+            Some(e.to_string())
+        }
     }
 }
 
@@ -233,8 +241,9 @@ fn main() {
     ui::set_zoom(cli.zoom);
 
     let developer = cli.dev && cli.install.is_some();
+    let lab = cli.dev || cli.install.is_some() || cli.state.is_some() || cli.provider.is_some();
     let state = cli.state.clone().unwrap_or_else(|| {
-        if developer {
+        if lab {
             std::env::temp_dir().join(format!("wowsync-state-{}", std::process::id()))
         } else {
             state_dir()
@@ -261,9 +270,7 @@ fn main() {
         return;
     };
 
-    if developer {
-        dev_enroll(&state, &cli);
-    }
+    let lab_error = if lab { dev_enroll(&state, &cli) } else { None };
     let be = match Backend::start(&state, developer, app::log) {
         Ok(b) => b,
         Err(e) => {
@@ -276,6 +283,8 @@ fn main() {
 
     let mut args = cli.args;
     args.dev = developer;
+    args.lab = lab;
+    args.lab_error = lab_error;
     gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)

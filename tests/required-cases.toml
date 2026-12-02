@@ -770,3 +770,18 @@ id = "R13-fix4:i9-quiet-check-timing-dev-only"
 tier = "offline"
 tests = ["r13fix4_i9_a_quiet_check_is_timed_only_in_dev_mode"]
 # <<< section: R13-fix4
+
+# >>> section: R13-fix5
+[[case]]
+id = "R13-fix5:h1-lab-never-discovers"
+tier = "offline"
+tests = ["app::tests::r13fix5_h1_a_lab_launch_never_calls_real_discovery_and_shows_why_it_stopped"]
+
+[[case]]
+id = "R13-fix5:h4-same-minute-names-differ"
+tier = "offline"
+tests = [
+    "model::tests::r13fix5_h4_two_snapshots_in_one_minute_have_different_names",
+    "util::tests::r13fix5_h4_local_stamp_includes_seconds",
+]
+# <<< section: R13-fix5

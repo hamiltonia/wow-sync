@@ -424,7 +424,7 @@ impl Engine {
         Ok(())
     }
 
-    /// `settings from LENOVOFISH, 2 Dec 03:41`: how a snapshot is named in logs and lists.
+    /// `settings from LENOVOFISH, 2 Dec 03:41:07`: how a snapshot is named in logs and lists.
     pub(crate) fn name_of(&self, d: &SnapshotDesc) -> String {
         crate::util::snapshot_name(d.kind, &d.computer_name, d.created_unix_ms, self.offset_min)
     }

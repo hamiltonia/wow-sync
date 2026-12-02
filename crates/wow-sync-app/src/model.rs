@@ -377,7 +377,7 @@ pub fn snapshot_line(now_ms: i64, i: &SnapshotInfo) -> String {
     )
 }
 
-/// `settings from LENOVOFISH, 2 Dec 03:41 · 3 h ago · 1.2 MB · 4 files`: a snapshot named the
+/// `settings from LENOVOFISH, 2 Dec 03:41:07 · 3 h ago · 1.2 MB · 4 files`: a snapshot named the
 /// same way in every list and message (kind, computer, local time).
 pub fn snapshot_line_at(now_ms: i64, i: &SnapshotInfo, offset_min: i32) -> String {
     format!(
@@ -835,6 +835,23 @@ mod tests {
     }
 
     #[test]
+    fn r13fix5_h4_two_snapshots_in_one_minute_have_different_names() {
+        let base = 1_764_646_860_000;
+        let names: Vec<String> = [0, 7_000, 52_000]
+            .iter()
+            .map(|s| {
+                let mut i = snap(base + s);
+                i.computer_name = "A".into();
+                i.kind = Kind::Settings;
+                snapshot_name_at(&i, 0)
+            })
+            .collect();
+        assert_eq!(names[0], "settings from A, 2 Dec 03:41:00");
+        assert_eq!(names[1], "settings from A, 2 Dec 03:41:07");
+        assert_eq!(names[2], "settings from A, 2 Dec 03:41:52");
+    }
+
+    #[test]
     fn r13fix4_g6_history_rows_name_a_snapshot_by_kind_computer_and_local_time() {
         let mut s = snap(1_764_646_860_000); // 2 Dec 2025 03:41 UTC
         s.computer_name = "LENOVOFISH".into();
@@ -859,17 +876,17 @@ mod tests {
             kept_reason: Some("kept for now: a newer snapshot refers to it".into()),
         };
         let (title, detail) = history_row_text(1_764_650_000_000, &h, 0);
-        assert_eq!(title, "settings from LENOVOFISH, 2 Dec 03:41");
+        assert_eq!(title, "settings from LENOVOFISH, 2 Dec 03:41:00");
         assert!(
-            detail.contains("goes with add-ons from DESKTOP, 2 Dec 01:46"),
+            detail.contains("goes with add-ons from DESKTOP, 2 Dec 01:46:40"),
             "{detail}"
         );
         assert!(detail.contains("kept for now"), "{detail}");
         let (t2, _) = history_row_text(1_764_650_000_000, &h, 120);
-        assert_eq!(t2, "settings from LENOVOFISH, 2 Dec 05:41");
+        assert_eq!(t2, "settings from LENOVOFISH, 2 Dec 05:41:00");
         assert_eq!(
             snapshot_name_at(&a, -300),
-            "add-ons from DESKTOP, 1 Dec 20:46"
+            "add-ons from DESKTOP, 1 Dec 20:46:40"
         );
     }
 }
