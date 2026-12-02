@@ -84,3 +84,14 @@ the reason.
   the cause. R13-fix4 adds a free-space check before a save.
 - **Process fix:** the R13-fix4 packet makes `--help` print and exit, and the
   next verifier is told never to launch the app without every lab flag.
+
+### OD-7 addendum (after R13-fix4)
+
+R13-fix4 found the upgrade bug: v0.5.0 treated `<Dropbox>\WoW Sync` as the
+Dropbox root, so it wrote to a doubled path. The incident therefore also
+created, in your real Dropbox (by name and size only, 03:17:44 UTC):
+`D:\Dropbox\WoW Sync\WoW Sync\My add-ons\v2\computers\lenovofish.json`
+(282 bytes). No snapshots were published. Fixed v0.5.0 repairs a doubled
+config. **Your choice:** delete `D:\Dropbox\WoW Sync\WoW Sync` (recommended;
+it holds only that one status file) and the `snap-config.json`, or leave
+them for the repair.

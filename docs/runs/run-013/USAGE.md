@@ -13,3 +13,4 @@ workers).
 - After R13-spike merge: 73,674.6 AIU cumulative (run-013 so far: 273.7 AIU, orchestrator session measure).
 - After R13-fix1 merge, R13-fix2 started: 75,762.0 AIU cumulative (run-013 so far: 2,361.1 AIU, orchestrator session measure; 6 of 12 worker launches used).
 - After R13-check, R13-fix4 started: 77,289.8 AIU cumulative (run-013 so far: 3,888.9 AIU, orchestrator session measure; 10 of 12 worker launches used).
+- After R13-fix4 merged, R13-check2 started: see the next entry for AIU (11 of 12 worker launches used).
