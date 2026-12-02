@@ -952,11 +952,28 @@ impl Shell {
                 Ok(Payload::Note("This computer switched group.".into()))
             }),
             Act::Retention { addons, delta } => self.retention(addons, delta),
-            Act::RemoveV04Ask => self.ask(
-                "Remove the old v0.4 data from Dropbox? Nothing in the new snapshots depends on it. This cannot be undone.".into(),
-                "Remove old v0.4 data",
-                Act::RemoveV04,
-            ),
+            Act::RemoveV04Ask => {
+                let text = match self
+                    .info
+                    .as_ref()
+                    .and_then(|i| wow_sync_snap::setup::v04_summary(&i.dropbox))
+                {
+                    Some(s) => {
+                        let list: Vec<String> = s
+                            .groups
+                            .iter()
+                            .map(|(n, b)| format!("{n} ({})", wow_sync_snap::util::human_bytes(*b)))
+                            .collect();
+                        format!(
+                            "Delete the folder {} from Dropbox? It holds the v0.4 groups: {}. Computers still running v0.4.1 will stop syncing. This cannot be undone.",
+                            s.folder.display(),
+                            list.join(", ")
+                        )
+                    }
+                    None => "Delete the old v0.4 folder from Dropbox? Computers still running v0.4.1 will stop syncing. This cannot be undone.".into(),
+                };
+                self.ask(text, "Remove old v0.4 data", Act::RemoveV04);
+            }
             Act::RemoveV04 => self.cmd("Remove old v0.4 data", |svc, _| {
                 svc.remove_v04_data()?;
                 Ok(Payload::Note("The old v0.4 data was removed from Dropbox.".into()))

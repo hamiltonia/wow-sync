@@ -29,8 +29,8 @@ pub use error::{Result, SnapError};
 pub use gate::{SystemGate, WowGate, WowState};
 pub use service::{Service, ServiceOptions};
 pub use setup::{
-    ComputerInfo, EnrollRequest, FolderCheck, GroupChoice, GroupListing, Setup, VariantInfo,
-    VariantPreview,
+    ComputerInfo, EnrollRequest, FolderCheck, GroupChoice, GroupListing, Setup, V04Summary,
+    VariantInfo, VariantPreview,
 };
 pub use status::*;
 pub use variant::GuidedConfirmation;

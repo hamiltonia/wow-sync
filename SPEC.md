@@ -209,6 +209,9 @@ because it is newer. A restore is recorded and can itself be undone.
 
 Each computer keeps a local backup of its last **2** replaced states (add-ons
 and settings) with an **Undo last sync on this computer** action (D-36 Q13-3).
+These backups live in a `.wowsync` folder inside each game version's folder and
+are removed when the computer leaves the group (unless an interrupted update
+still needs them); Settings shows their size.
 
 ### R-10: Storage, integrity and moving from v0.4
 

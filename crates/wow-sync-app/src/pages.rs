@@ -619,6 +619,13 @@ impl Shell {
         }
         col = col.child(keep);
 
+        col = col.child(self.card().child(self.title("Local backups")).child(self.muted(
+            format!(
+                "Folders replaced by a sync are kept in a .wowsync folder inside each game version, {} now. They are removed when this computer leaves the group.",
+                wow_sync_snap::util::human_bytes(info.local_backup_bytes)
+            ),
+        )));
+
         let mut app = self.card().child(self.title("This app"));
         let a = self.autostart;
         app = app.child(self.toggle(

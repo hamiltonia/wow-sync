@@ -50,10 +50,22 @@ fn cancelled(c: &AtomicBool) -> Result<()> {
     }
 }
 
-const RESERVED: [&str; 22] = [
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
+/// Whether a name (up to its first dot) is a Windows device name, including the superscript
+/// digits and the console devices Windows also reserves.
+pub fn is_reserved_stem(stem: &str) -> bool {
+    let s = stem.to_lowercase();
+    if matches!(
+        s.as_str(),
+        "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
+    ) {
+        return true;
+    }
+    let mut cs = s.chars();
+    let head: String = cs.by_ref().take(3).collect();
+    matches!(head.as_str(), "com" | "lpt")
+        && matches!(cs.next(), Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'))
+        && cs.next().is_none()
+}
 
 /// Entry guard: relative, `/`-separated, plain names only, safe on every supported platform.
 pub fn guard_path(p: &str) -> std::result::Result<(), String> {
@@ -81,8 +93,8 @@ pub fn guard_path(p: &str) -> std::result::Result<(), String> {
         {
             return bad("reserved character");
         }
-        let stem = comp.split('.').next().unwrap_or("").to_ascii_lowercase();
-        if RESERVED.contains(&stem.as_str()) {
+        let stem = comp.split('.').next().unwrap_or("");
+        if is_reserved_stem(stem) {
             return bad("reserved device name");
         }
     }
@@ -300,8 +312,35 @@ pub fn extract(
     cancel: &AtomicBool,
     tick: &mut dyn FnMut(Counts),
 ) -> Result<ArchiveInfo> {
+    extract_verified(archive, dest, limits, filter, None, cancel, tick)
+}
+
+/// A file read once, hashed as it is read, so the bytes extracted are the bytes hashed.
+struct SharedHashed(std::rc::Rc<std::cell::RefCell<(std::fs::File, Sha256)>>);
+
+impl Read for SharedHashed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut g = self.0.borrow_mut();
+        let n = g.0.read(buf)?;
+        g.1.update(&buf[..n]);
+        Ok(n)
+    }
+}
+
+/// Like `extract`, and when `expected_sha256` is given the whole file is hashed while it is
+/// read; the call fails if the digest differs (the caller then discards `dest`).
+pub fn extract_verified(
+    archive: &Path,
+    dest: &Path,
+    limits: Limits,
+    filter: Filter,
+    expected_sha256: Option<&str>,
+    cancel: &AtomicBool,
+    tick: &mut dyn FnMut(Counts),
+) -> Result<ArchiveInfo> {
     let f = std::fs::File::open(archive).map_err(|e| io_at(archive, &e))?;
-    let dec = zstd::stream::read::Decoder::new(f).map_err(corrupt)?;
+    let shared = std::rc::Rc::new(std::cell::RefCell::new((f, Sha256::new())));
+    let dec = zstd::stream::read::Decoder::new(SharedHashed(shared.clone())).map_err(corrupt)?;
     let mut ar = tar::Archive::new(dec);
     std::fs::create_dir_all(dest).map_err(|e| io_at(dest, &e))?;
     let mut seen: HashSet<String> = HashSet::new();
@@ -389,6 +428,24 @@ pub fn extract(
                     "archive entry {rel:?} is not a plain file or folder ({other:?})"
                 )))
             }
+        }
+    }
+    drop(ar);
+    if let Some(want) = expected_sha256 {
+        // Read what the decoder left (the end of the last frame, any trailing bytes).
+        let mut rest = SharedHashed(shared.clone());
+        loop {
+            cancelled(cancel)?;
+            let n = rest.read(&mut buf).map_err(corrupt)?;
+            if n == 0 {
+                break;
+            }
+        }
+        let got = hex(&shared.borrow().1.clone().finalize());
+        if got != want {
+            return Err(SnapError::Corrupt(
+                "The archive changed while it was being unpacked; nothing was applied.".into(),
+            ));
         }
     }
     Ok(ArchiveInfo {
@@ -600,6 +657,69 @@ mod tests {
         let r = create(&root, &m, &t.join("a.tar.zst"), &c, &mut no_tick);
         assert!(matches!(r, Err(SnapError::Refused(_))));
         assert!(!t.join("a.tar.zst").exists());
+    }
+
+    #[test]
+    fn r13fix2_f13_extract_fails_when_the_bytes_read_are_not_the_bytes_hashed() {
+        let t = TempDir::new();
+        let root = sample(&t);
+        let m = walk(&root, Filter::All).unwrap();
+        let c = AtomicBool::new(false);
+        let a = create(&root, &m, &t.join("a.tar.zst"), &c, &mut no_tick).unwrap();
+        let lim = Limits {
+            files: a.files,
+            bytes: a.bytes,
+        };
+        let ok = extract_verified(
+            &t.join("a.tar.zst"),
+            &t.join("ok"),
+            lim,
+            Filter::All,
+            Some(&a.sha256),
+            &c,
+            &mut no_tick,
+        );
+        assert!(ok.is_ok());
+        // Same archive, but the caller hashed other bytes (the file was swapped after hashing).
+        let wrong = hex(&Sha256::digest(b"another file"));
+        let r = extract_verified(
+            &t.join("a.tar.zst"),
+            &t.join("bad"),
+            lim,
+            Filter::All,
+            Some(&wrong),
+            &c,
+            &mut no_tick,
+        );
+        assert!(matches!(r, Err(SnapError::Corrupt(_))));
+    }
+
+    #[test]
+    fn r13fix2_f14_reserved_device_names_include_dollar_and_superscript_forms() {
+        for bad in [
+            "conin$",
+            "CONOUT$",
+            "com¹",
+            "COM²",
+            "lpt³",
+            "Lpt9",
+            "com1",
+            "nul",
+            "Aux",
+            "prn",
+            "conin$.txt",
+            "com¹.lua",
+        ] {
+            let stem = bad.split('.').next().unwrap();
+            assert!(is_reserved_stem(stem), "{bad} is reserved");
+            assert!(
+                guard_path(&format!("dir/{bad}")).is_err(),
+                "{bad} is refused"
+            );
+        }
+        for good in ["com0", "com10", "console", "lpt", "coin"] {
+            assert!(!is_reserved_stem(good), "{good} is fine");
+        }
     }
 
     #[test]

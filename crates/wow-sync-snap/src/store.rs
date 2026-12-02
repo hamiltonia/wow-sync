@@ -15,12 +15,16 @@ use std::path::{Path, PathBuf};
 
 /// A half-written snapshot younger than this means "wait"; older ones are left alone.
 pub const INFLIGHT_MS: i64 = 60 * 60 * 1000;
+/// A temporary archive older than this is abandoned, whoever wrote it.
+pub const STALE_TMP_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone)]
 pub struct Listed {
     pub desc: SnapshotDesc,
     /// The archive is present with the described size.
     pub complete: bool,
+    /// When the description file last changed (ms since 1970); a young one is not pruned.
+    pub touched_ms: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -106,8 +110,15 @@ impl Store {
         self.dir.join(kind.dir())
     }
 
+    /// A description that names this archive never leaves the kind folder: an archive name that
+    /// is not a snapshot id gets a name no file has.
     pub fn archive_path(&self, kind: Kind, archive_id: &str) -> PathBuf {
-        self.kind_dir(kind).join(archive_file_name(archive_id))
+        let name = if parse_id(archive_id).is_some() {
+            archive_file_name(archive_id)
+        } else {
+            format!("invalid-archive-name.{ARCHIVE_EXT}.invalid")
+        };
+        self.kind_dir(kind).join(name)
     }
 
     pub fn tmp_archive_path(&self, kind: Kind, id: &str) -> PathBuf {
@@ -166,7 +177,7 @@ impl Store {
                 Err(e) => return Err(io_at(&dir, &e)),
             };
             let mut archives: HashMap<String, (u64, i64)> = HashMap::new();
-            let mut descs: Vec<SnapshotDesc> = Vec::new();
+            let mut descs: Vec<(SnapshotDesc, i64)> = Vec::new();
             let mut tmps: Vec<i64> = Vec::new();
             let suffix = format!(".{ARCHIVE_EXT}");
             for e in rd.flatten() {
@@ -188,7 +199,13 @@ impl Store {
                     match read_bounded(&e.path(), DESC_LIMIT) {
                         Ok(Some(b)) => match serde_json::from_slice::<SnapshotDesc>(&b) {
                             Ok(d) if d.format > FORMAT => out.newer_format = true,
-                            Ok(d) if d.id == id && d.kind == kind => descs.push(d),
+                            Ok(d) if d.id == id && d.kind == kind => {
+                                if parse_id(&d.archive).is_some() {
+                                    descs.push((d, mtime));
+                                } else {
+                                    out.warnings.push(format!("{name} cannot be read"));
+                                }
+                            }
                             Ok(_) => out.warnings.push(format!("{name} does not match its name")),
                             Err(_) => {
                                 // A newer app may have changed the shape; an older shared file
@@ -213,22 +230,33 @@ impl Store {
                 out.arriving = true;
             }
             let described: std::collections::HashSet<&str> =
-                descs.iter().map(|d| d.archive.as_str()).collect();
+                descs.iter().map(|(d, _)| d.archive.as_str()).collect();
             for (id, (_, mtime)) in &archives {
-                let own_desc = descs.iter().any(|d| &d.id == id);
+                let own_desc = descs.iter().any(|(d, _)| &d.id == id);
                 if !described.contains(id.as_str()) && !own_desc && now_ms - mtime < INFLIGHT_MS {
                     out.arriving = true;
                 }
             }
-            descs.sort_by(|a, b| a.id.cmp(&b.id));
-            for d in descs {
+            descs.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+            for (d, touched_ms) in descs {
                 let complete = archives
                     .get(&d.archive)
                     .is_some_and(|(sz, _)| *sz == d.size);
                 if !complete && now_ms - d.created_unix_ms < INFLIGHT_MS {
                     out.arriving = true;
+                } else if !complete {
+                    out.warnings.push(format!(
+                        "The {} snapshot of {} from {} was removed or never finished arriving; the group is using the previous one.",
+                        kind.word(),
+                        crate::util::compact_utc(d.created_unix_ms / 1000),
+                        d.computer_name
+                    ));
                 }
-                let l = Listed { desc: d, complete };
+                let l = Listed {
+                    desc: d,
+                    complete,
+                    touched_ms,
+                };
                 match kind {
                     Kind::Addons => out.addons.push(l),
                     Kind::Settings => out.settings.push(l),
@@ -262,11 +290,54 @@ impl Store {
     }
 
     pub fn delete_archive(&self, kind: Kind, archive_id: &str) -> Result<()> {
+        if parse_id(archive_id).is_none() {
+            return Err(SnapError::Refused(
+                "That archive name is not a snapshot id; it was left alone.".into(),
+            ));
+        }
         let p = self.archive_path(kind, archive_id);
         match std::fs::remove_file(&p) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(io_at(&p, &e)),
         }
+    }
+
+    /// Rewrites a description unchanged so its file time is new: other computers' prune then
+    /// keeps the snapshot while a new reference to its archive is still on its way to them.
+    pub fn touch_desc(&self, d: &SnapshotDesc) -> Result<()> {
+        self.write_desc(d)
+    }
+
+    /// Removes temporary archives left by a publish that never finished: this computer's own
+    /// (nothing of ours is writing when this runs) and anyone's older than `STALE_TMP_MS`.
+    /// Returns how many were removed.
+    pub fn clean_tmps(&self, now_ms: i64, own_key: &str) -> usize {
+        let suffix = format!(".{ARCHIVE_EXT}.tmp");
+        let mut n = 0;
+        for k in [Kind::Addons, Kind::Settings] {
+            let Ok(rd) = std::fs::read_dir(self.kind_dir(k)) else {
+                continue;
+            };
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                let Some(id) = name.strip_suffix(&suffix) else {
+                    continue;
+                };
+                let Some(p) = parse_id(id) else { continue };
+                let mtime = e
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(i64::MAX, |d| d.as_millis() as i64);
+                if (p.computer == own_key || now_ms - mtime > STALE_TMP_MS)
+                    && std::fs::remove_file(e.path()).is_ok()
+                {
+                    n += 1;
+                }
+            }
+        }
+        n
     }
 }

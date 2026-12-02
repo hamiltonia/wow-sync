@@ -139,6 +139,9 @@ pub fn headline(v: &VariantStatus, progress: Option<&ProgressEvent>) -> Head {
     if let Some(e) = &v.last_error {
         return mk(&format!("Problem: {e}"), Tone::Error, 8, None);
     }
+    if let Some(p) = &v.problem {
+        return mk(&format!("Problem: {p}"), Tone::Error, 8, None);
+    }
     if v.prompt.is_some() {
         return mk("Needs your choice", Tone::Help, 6, None);
     }
@@ -421,6 +424,12 @@ mod tests {
         s.last_error = Some("the folder is locked".into());
         let h = headline(&s, None);
         assert_eq!(h.text, "Problem: the folder is locked");
+        assert_eq!(h.tone, Tone::Error);
+
+        let mut s = v();
+        s.problem = Some("the settings folder is missing".into());
+        let h = headline(&s, None);
+        assert_eq!(h.text, "Problem: the settings folder is missing");
         assert_eq!(h.tone, Tone::Error);
 
         let mut s = v();
