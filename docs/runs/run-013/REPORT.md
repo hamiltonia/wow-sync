@@ -62,3 +62,8 @@ The judgment calls recorded during the run are OD-1 to OD-8 in
 
 5,220.9 AIU by the orchestrator-session measure, against a 15,000 ceiling.
 13 worker launches (12 approved, plus 1 under D-37). See [USAGE.md](USAGE.md).
+
+## Owner field report
+
+- **2026-12-02:** the owner reported that two of his computers, RYZENFISH and this one, run v0.5.0 with data syncing over his real Dropbox. This is the owner's own observation; no worker reproduced it.
+
