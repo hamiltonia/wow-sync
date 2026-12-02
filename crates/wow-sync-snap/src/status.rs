@@ -156,12 +156,15 @@ pub enum Phase {
     Swapping,
 }
 
-/// Real work only. `total` is 0 when unknown.
+/// Real work only. A total is 0 when unknown; the file counts are 0 for steps that only read
+/// one archive (checking it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgressEvent {
     pub variant: String,
     pub kind: Kind,
     pub phase: Phase,
+    pub files_done: u64,
+    pub files_total: u64,
     pub done: u64,
     pub total: u64,
 }

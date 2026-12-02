@@ -8,8 +8,7 @@ use gpui::accesskit::Role;
 use gpui::{div, prelude::*, rgb, AnyElement, Context, Div, FontWeight, SharedString};
 use std::collections::BTreeMap;
 use wow_sync_snap::{
-    Activity, ComputerRow, GroupChoice, HistoryEntry, Keep, Kind, Prompt, UnsavedChoice,
-    VariantStatus,
+    Activity, ComputerRow, GroupChoice, HistoryEntry, Keep, Prompt, UnsavedChoice, VariantStatus,
 };
 
 impl Shell {
@@ -387,7 +386,7 @@ impl Shell {
                 .child(SharedString::from(line.clone()))
                 .when(!flags.is_empty(), |d| d.child(self.muted(flags.clone()))),
         );
-        if restorable_kind && e.restorable && !e.is_current && e.info.kind == Kind::Settings {
+        if model::offers_restore(e, restorable_kind) {
             let key = format!("restore-{}-{i}", v.variant);
             let b = if busy {
                 self.btn_off(&key, "Restore", "unavailable while working", cx)

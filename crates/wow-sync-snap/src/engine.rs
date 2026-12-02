@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const KEEP_BACKUPS: usize = 2;
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 /// After a failed action the engine waits this long (or for a change) before trying again.
 pub const RETRY_AFTER_MS: i64 = 5 * 60 * 1000;
 
@@ -170,7 +171,17 @@ impl Engine {
 
     /// Re-reads configuration and local state (after setup changed them).
     pub fn reload(&mut self) -> Result<()> {
-        self.cfg = state::load_config(&self.state_dir)?;
+        self.cfg = match state::load_config(&self.state_dir) {
+            Ok(c) => c,
+            // An unreadable enrollment is offered as setup again instead of ending the program.
+            Err(SnapError::Corrupt(_)) => {
+                (self.hub.log)(
+                    "The saved setup could not be read; this computer needs setting up again.",
+                );
+                None
+            }
+            Err(e) => return Err(e),
+        };
         self.vs.clear();
         self.views.clear();
         self.cache.clear();
@@ -277,20 +288,30 @@ impl Engine {
         self.require_closed(vc)
     }
 
-    pub(crate) fn ticker(&self, folder: &str, kind: Kind, phase: Phase) -> impl FnMut(u64, u64) {
+    /// Reports progress at most four times a second, plus once when the step is complete.
+    pub(crate) fn ticker(
+        &self,
+        folder: &str,
+        kind: Kind,
+        phase: Phase,
+    ) -> impl FnMut(archive::Counts) {
         let hub = self.hub.clone();
         let folder = folder.to_string();
         let mut last: Option<Instant> = None;
-        move |done, total| {
-            let due = last.is_none_or(|t| t.elapsed() >= Duration::from_millis(100));
-            if due || (total > 0 && done >= total) {
+        move |c| {
+            let due = last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY);
+            let finished =
+                c.bytes_total > 0 && c.bytes_done >= c.bytes_total && c.files_done >= c.files_total;
+            if due || finished {
                 last = Some(Instant::now());
                 (hub.progress)(&ProgressEvent {
                     variant: folder.clone(),
                     kind,
                     phase,
-                    done,
-                    total,
+                    files_done: c.files_done,
+                    files_total: c.files_total,
+                    done: c.bytes_done,
+                    total: c.bytes_total,
                 });
             }
         }
@@ -367,7 +388,7 @@ impl Engine {
     /// Writes the archive of `m` (just walked from the live folder) to its temporary file and
     /// checks that the folder did not change meanwhile. Nothing is visible to others yet.
     pub(crate) fn stage(
-        &self,
+        &mut self,
         vc: &VariantConfig,
         kind: Kind,
         id: &str,
@@ -376,6 +397,7 @@ impl Engine {
         let store = self.store(vc)?;
         store.ensure()?;
         let tmp = store.tmp_archive_path(kind, id);
+        self.set_activity(&vc.folder, Activity::Publishing);
         let mut tick = self.ticker(&vc.folder, kind, Phase::Publishing);
         let info = archive::create(&vc.live_dir(kind), m, &tmp, &self.hub.cancel, &mut tick)?;
         let again = self.walk(vc, kind)?;
@@ -463,6 +485,7 @@ impl Engine {
         }
         if let Some(m) = m {
             self.save_manifest(vc, kind, m)?;
+            s.last_sync_unix_ms = self.now();
         }
         self.set_vstate(&vc.folder, s)
     }
@@ -675,6 +698,7 @@ impl Engine {
         // The swap is done; record it.
         let mut vs = self.vstate(&folder);
         let unix_ms = self.now();
+        vs.last_sync_unix_ms = unix_ms;
         for (kind, _, had) in &swapped {
             let prev = match kind {
                 Kind::Addons => vs.addons_base.clone(),
@@ -729,7 +753,7 @@ impl Engine {
     }
 
     fn extract_all(
-        &self,
+        &mut self,
         vc: &VariantConfig,
         store: &Store,
         targets: &[&Listed],
@@ -737,6 +761,7 @@ impl Engine {
     ) -> Result<()> {
         for t in targets {
             let kind = t.desc.kind;
+            self.set_activity(&vc.folder, Activity::Extracting);
             let dest = staging.join(kind.dir());
             let mut tick = self.ticker(&vc.folder, kind, Phase::Extracting);
             let p = store.archive_path(kind, &t.desc.archive);

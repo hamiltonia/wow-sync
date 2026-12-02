@@ -15,6 +15,7 @@ use wow_sync_snap::engine::{Engine, Hub};
 use wow_sync_snap::{EnrollRequest, GroupChoice, Setup, SystemGate};
 
 const FOLDER: &str = "_forever_";
+static EVENTS: AtomicU64 = AtomicU64::new(0);
 
 fn robocopy(src: &Path, dst: &Path) {
     let st = Command::new("robocopy")
@@ -56,14 +57,16 @@ fn measure<T>(label: &str, f: impl FnOnce() -> T) -> T {
         }
     });
     let t = Instant::now();
+    let events_before = EVENTS.load(Ordering::Relaxed);
     let r = f();
     let el = t.elapsed();
     stop.store(true, Ordering::SeqCst);
     sampler.join().unwrap();
     println!(
-        "MEASURE {label}: {:.3} s, peak private {} MiB",
+        "MEASURE {label}: {:.3} s, peak private {} MiB, {} progress events",
         el.as_secs_f64(),
-        peak.load(Ordering::SeqCst)
+        peak.load(Ordering::SeqCst),
+        EVENTS.load(Ordering::Relaxed) - events_before
     );
     r
 }
@@ -87,15 +90,18 @@ fn pc(lab: &Path, dropbox: &Path, name: &str, group: GroupChoice) -> (Engine, Sy
     let hub = Hub::new(
         Arc::new(move |s| println!("  [{:7.1}s] log: {s}", t0.elapsed().as_secs_f64())),
         Arc::new(move |p| {
+            EVENTS.fetch_add(1, Ordering::Relaxed);
             let key = format!("{:?}/{:?}", p.kind, p.phase);
             let mut l = last.lock().unwrap();
             if l.1 != key || l.0.elapsed() >= Duration::from_secs(10) {
                 *l = (Instant::now(), key.clone());
                 println!(
-                    "  [{:7.1}s] progress: {key} {}/{}",
+                    "  [{:7.1}s] progress: {key} {}/{} bytes, {}/{} files",
                     t0.elapsed().as_secs_f64(),
                     p.done,
-                    p.total
+                    p.total,
+                    p.files_done,
+                    p.files_total
                 );
             }
         }),

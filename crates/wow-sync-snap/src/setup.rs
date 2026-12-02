@@ -31,7 +31,7 @@ pub struct VariantPreview {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupChoice {
-    /// Create a group with this display name (a numbered name if it exists).
+    /// Create a group with this display name. Setting up a computer refuses a name that exists\n    /// (another computer may have just made it); switching group takes a numbered name.
     New { name: String },
     /// Join an existing group, by its folder name from `list_groups`.
     Join { group: String },
@@ -212,7 +212,8 @@ impl Setup {
         let s = Setup {
             state_dir: state_dir.to_path_buf(),
         };
-        if state::load_config(state_dir)?.is_none() {
+        // An unreadable enrollment counts as none: setup is offered again.
+        if !matches!(state::load_config(state_dir), Ok(Some(_))) {
             if let Some(c) = migrate_v04(state_dir) {
                 state::save_config(state_dir, &c)?;
             }
@@ -343,6 +344,7 @@ impl Setup {
         name: &str,
         key: &str,
         current: Option<(&str, &str)>,
+        numbered: bool,
     ) -> Result<String> {
         if !dropbox.is_dir() {
             return refuse("The shared folder was not found.");
@@ -350,6 +352,11 @@ impl Setup {
         let group = match choice {
             GroupChoice::New { name: n } => {
                 let base = layout::safe_folder_name(n);
+                if !numbered && layout::group_dir(dropbox, &base).exists() {
+                    return refuse(format!(
+                        "A group named {base} already exists, perhaps made by another computer just now. Join it, or choose a different name."
+                    ));
+                }
                 let mut g = base.clone();
                 let mut i = 2;
                 while layout::group_dir(dropbox, &g).exists() {
@@ -454,6 +461,7 @@ impl Setup {
             &name,
             &key,
             None,
+            false,
         )?;
         let gdir = layout::group_dir(&req.dropbox, &group);
         let c = Config {
@@ -610,6 +618,7 @@ impl Setup {
             &c.computer_name,
             &c.computer_key,
             Some((&c.group, &c.computer_key)),
+            true,
         )?;
         if group == c.group {
             return refuse("This computer is already in that group.");

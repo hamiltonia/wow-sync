@@ -456,7 +456,7 @@ impl Engine {
         let mut rows = vec![ComputerRow {
             name: my_name,
             is_this: true,
-            last_seen_unix_ms: 0,
+            last_seen_unix_ms: vs.last_sync_unix_ms,
             stale: false,
             addons_base: vs.addons_base.as_ref().map(|b| b.id.clone()),
             settings_base: vs.settings_base.as_ref().map(|b| b.id.clone()),

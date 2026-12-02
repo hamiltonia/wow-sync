@@ -2,7 +2,10 @@ mod common;
 use common::*;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::Ordering;
-use wow_sync_snap::{GuidedConfirmation, Keep, Kind, Role, SnapError, WowGate};
+use wow_sync_adapters::testkit::SyntheticInstall;
+use wow_sync_snap::{
+    EnrollRequest, GuidedConfirmation, Keep, Kind, Role, Setup, SnapError, WowGate,
+};
 
 fn seed(w: &World, a: &Pc) {
     a.write_addon(w, "Alpha", "print('alpha v1')");
@@ -616,4 +619,138 @@ fn snap_native_running_fake_client_blocks_apply_until_it_exits() {
     eng.check_now();
     eng.tick();
     assert_eq!(tree(&a.addons()), tree(&b.addons()));
+}
+
+#[test]
+fn snap_progress_counts_files_and_bytes_while_saving_and_applying() {
+    let (w, mut a, mut b) = two();
+    seed(&w, &a);
+    for i in 0..300 {
+        a.write_addon(&w, &format!("Many{i}"), &format!("print({i})"));
+    }
+    a.sync();
+    b.sync();
+    a.eng.save_addons(FOLDER).unwrap();
+    let saved = a.events.lock().unwrap().clone();
+    let publishing: Vec<_> = saved
+        .iter()
+        .filter(|(e, _)| e.phase == wow_sync_snap::Phase::Publishing && e.kind == Kind::Addons)
+        .collect();
+    assert!(!publishing.is_empty(), "a save reports progress");
+    let last = &publishing.last().unwrap().0;
+    assert_eq!(last.files_total, 602 + 2);
+    assert_eq!(
+        last.files_done, last.files_total,
+        "the last report is the full count"
+    );
+    assert_eq!(last.done, last.total);
+    assert!(last.total > 0);
+    assert!(
+        publishing
+            .iter()
+            .all(|(_, act)| *act == wow_sync_snap::Activity::Publishing),
+        "the status says saving whenever counts are reported"
+    );
+    // Cheap: 300 add-ons written in a few milliseconds are far from 300 reports.
+    assert!(saved.len() < 20, "{} events", saved.len());
+
+    b.sync();
+    let applied = b.events.lock().unwrap().clone();
+    let extracting: Vec<_> = applied
+        .iter()
+        .filter(|(e, _)| e.phase == wow_sync_snap::Phase::Extracting && e.kind == Kind::Addons)
+        .collect();
+    assert!(!extracting.is_empty(), "an apply reports progress");
+    let last = &extracting.last().unwrap().0;
+    assert_eq!(last.files_done, last.files_total);
+    assert_eq!(last.files_total, 602 + 2);
+    assert!(extracting
+        .iter()
+        .all(|(_, act)| *act == wow_sync_snap::Activity::Extracting));
+    assert_eq!(b.status().activity, wow_sync_snap::Activity::Idle);
+    assert_eq!(a.status().activity, wow_sync_snap::Activity::Idle);
+}
+
+#[test]
+fn snap_second_first_start_refuses_an_existing_group_name_and_joining_it_makes_one_group() {
+    let w = World::new();
+    let _a = w.pc("A", new_group("My add-ons"));
+    let inst = SyntheticInstall::with_product(w.tmp.path(), "B-wow", FOLDER, "wowf");
+    let state = w.tmp.join("B-state");
+    let setup = Setup::open(&state).unwrap();
+    let request = |group| EnrollRequest {
+        dropbox: w.dropbox.clone(),
+        install_root: inst.root.clone(),
+        folder: FOLDER.to_string(),
+        group,
+        computer_name: "B".to_string(),
+        confirmation: None,
+    };
+    let err = setup.enroll(request(new_group("My add-ons"))).unwrap_err();
+    assert!(matches!(err, wow_sync_snap::SnapError::Refused(_)), "{err}");
+    assert!(setup.config().is_none(), "a refused start sets nothing up");
+    let groups = Setup::list_groups(&w.dropbox);
+    assert_eq!(groups.len(), 1, "no second group was made: {groups:?}");
+
+    let info = setup.enroll(request(join(&groups[0].group))).unwrap();
+    assert_eq!(info.group, "My add-ons");
+    assert_eq!(Setup::list_groups(&w.dropbox).len(), 1);
+    assert_eq!(Setup::list_groups(&w.dropbox)[0].computers.len(), 2);
+}
+
+#[test]
+fn snap_this_computers_row_carries_its_last_save_or_apply_time() {
+    let (w, mut a, mut b) = two();
+    seed(&w, &a);
+    let own = |p: &Pc| {
+        p.status()
+            .computers
+            .into_iter()
+            .find(|c| c.is_this)
+            .unwrap()
+    };
+    a.eng.save_addons(FOLDER).unwrap();
+    a.sync();
+    assert!(
+        own(&a).last_seen_unix_ms > 0,
+        "a save stamps this computer's row"
+    );
+    w.clock.fetch_add(60_000, Ordering::SeqCst);
+    b.sync();
+    assert!(
+        own(&b).last_seen_unix_ms > 0,
+        "an apply stamps this computer's row"
+    );
+}
+
+#[test]
+fn snap_an_unreadable_enrollment_starts_unenrolled_and_offers_setup_again() {
+    let w = World::new();
+    let a = w.pc("Desktop", new_group("Home"));
+    let cfg = a.state_dir.join("snap-config.json");
+    assert!(cfg.is_file());
+    std::fs::write(&cfg, b"{ not json").unwrap();
+    let hub = wow_sync_snap::engine::Hub::silent();
+    let clock = w.clock.clone();
+    let eng = wow_sync_snap::engine::Engine::open(
+        &a.state_dir,
+        hub,
+        TestGate::new(),
+        std::sync::Arc::new(move || clock.load(Ordering::SeqCst)),
+    )
+    .expect("an unreadable enrollment does not stop the engine");
+    assert!(!eng.status().enrolled);
+    let setup = Setup::open(&a.state_dir).unwrap();
+    assert!(setup.config().is_none());
+    let inst = SyntheticInstall::with_product(w.tmp.path(), "again-wow", FOLDER, "wowf");
+    setup
+        .enroll(EnrollRequest {
+            dropbox: w.dropbox.clone(),
+            install_root: inst.root.clone(),
+            folder: FOLDER.to_string(),
+            group: join("Home"),
+            computer_name: "Desktop 2".to_string(),
+            confirmation: None,
+        })
+        .expect("setup works again");
 }

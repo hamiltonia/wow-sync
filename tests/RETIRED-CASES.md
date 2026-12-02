@@ -5,9 +5,8 @@ Run 013 (R13-app). Retired by SPEC v2, D-35/D-36: the per-add-on sync model, its
 them were deleted. Behaviour that survives (variant identity, enrolment, publish and
 restore safety) is covered by the `wow-sync-snap` cases in `tests/required-cases.toml`.
 
-## Whole cases retired (140)
+## Whole cases retired (139)
 
-- `A-46:core` (8 test(s))
 - `A-08:core` (12 test(s))
 - `toc:core` (9 test(s))
 - `A-23:core` (6 test(s))
@@ -148,9 +147,8 @@ restore safety) is covered by the `wow-sync-snap` cases in `tests/required-cases
 - `R12-app:planned-publish-totals-checked-wording` (2 test(s))
 - `R12-app:g4-unshared-settings-headline` (1 test(s))
 
-## Cases kept with some tests removed (19)
+## Cases kept with some tests removed (18)
 
-- `R-02:core`: removed `variant::tests::forever_metadata_is_recognized`, `variant::tests::flavor_build_info_disagreement_refused`, `variant::tests::missing_flavor_info_refused`, `variant::tests::inactive_product_refused`, `variant::tests::ambiguous_build_rows_refused`, `variant::tests::known_product_in_wrong_folder_refused`, `variant::tests::invalid_product_code_refused`, `variant::tests::unfamiliar_product_requires_confirmation`, `variant::tests::wowf_label_is_forever_not_classic_era`
 - `R3-ui-build:runtime`: removed `control::tests::pause_persists_across_a_restart_until_resumed`, `control::tests::a_damaged_pause_file_holds_sync_and_is_an_error_not_a_time`, `control::tests::quit_waits_for_the_safe_point`, `control::tests::quit_is_immediate_when_idle_and_cancel_keeps_running`, `control::tests::settings_default_off_and_round_trip`, `control::tests::activity_is_newest_first_and_tolerates_old_lines`, `detail::tests::colour_codes_are_not_part_of_a_title`, `e2e::tests::typed_rows_use_titles_and_names_and_never_ids`, `e2e::tests::a_sync_cycle_is_recorded_in_the_activity_log`, `e2e::tests::pause_is_computer_wide_and_survives_a_restart`, `e2e::tests::ambiguity_status_names_versions_and_computers`, `e2e::tests::running_game_headline_and_applied_line_name_source`
 - `R3-fix:app`: removed `model::tests::every_decision_reason_has_its_own_build_free_wording`, `model::tests::last_check_text_uses_the_scheduler_or_says_unavailable`, `model::tests::interrupted_text_follows_core_and_differs_by_cause`, `model::tests::next_step_text_is_core_s_for_other_actions`, `model::tests::a_missing_candidate_version_reads_not_available_never_blank`, `model::tests::the_paused_hint_never_promises_zero_while_an_update_waits`, `model::tests::every_decision_reason_has_distinct_build_free_wording`, `detail::tests::this_computer_confirms_only_applied_or_in_sync_packages`
 - `R4-core-contracts:journal-point-ledger`: removed `records::contract_tests::journal_kind_action_table`, `records::contract_tests::v1_journal_with_a_remove_action_is_rejected`, `records::contract_tests::dropping_a_folder_is_not_v1_expressible`, `records::contract_tests::slice_decoder_reports_major_2_and_new_decoder_reads_both`, `records::contract_tests::journal_v1_and_v2_golden_bytes`, `records::contract_tests::paired_is_derived_for_every_row`, `ledger::tests::golden_bytes_and_name_is_the_hash`, `ledger::tests::bad_copy_is_skipped_and_a_good_copy_is_used`, `ledger::tests::a_reference_of_the_wrong_kind_is_invalid`, `ledger::tests::historical_membership_and_non_member_retirement`, `ledger::tests::records_above_a_retirement_cutoff_are_invalid_in_any_order`, `ledger::tests::segments_reload_past_sixteen_mib`
@@ -169,3 +167,28 @@ restore safety) is covered by the `wow-sync-snap` cases in `tests/required-cases
 - `R12-runtime:fast-publish-and-progress`: removed `tracking::tests::publishing_progress_names_the_addon_and_counts_bytes`, `changes::tests::many_names_read_as_a_count_and_a_few_names`
 - `R12-app:log-paths-redacted-and-lookups-do-not-interrupt`: removed `backend::tests::looking_things_up_never_interrupts_a_running_pass`
 - `R12-app:check1-legacy-log-redaction-publish-wording-window-quit`: removed `progress_ui::tests::headline_text_for_each_phase`, `app::close_tests::the_window_quit_button_is_named_quit_at_both_widths`, `app::close_tests::only_the_main_window_can_start_a_quit_by_closing`
+
+## Re-pointed to snapshot-model tests (R13-fix1)
+
+- `R-02:core` -> `R-02:snap` (variant identity, `wow-sync-snap::variant`). Eleven tests: the recognised, refused and
+  confirmation-required cases, "Forever" is not Classic Era, and a refused verdict can never be
+  confirmed. Not ported because the behaviour no longer exists in snap: layout assessment, add-on
+  mapping and duplicate-folder handling (snapshots carry whole folders, SPEC v2).
+- `A-46:core` and `A-46:slice` -> `A-46:snap` (unfamiliar-client enrollment needs guided identity and
+  safe-scope validation). Seven tests, including a changed build, folder or product stopping an
+  enrolled version.
+
+## Behaviour kept from retired cases (R13-fix1)
+
+| Retired test | Decision | Current test (required case) |
+| --- | --- | --- |
+| `after_a_panic_the_service_is_reopened_from_disk` | New test; behaviour added to `Service` | `service::tests::a_panic_in_a_command_is_reported_and_the_service_keeps_working` (`R13-fix1:engine-progress-setup-and-recovery`) |
+| `a_saved_target_without_a_loadable_enrollment_offers_setup_and_does_not_enroll` | New test; behaviour added to `Engine::reload` and `Setup::open` | `snap_an_unreadable_enrollment_starts_unenrolled_and_offers_setup_again` (same case) |
+| lookups never interrupt a running pass | New test | `service::tests::looking_things_up_never_waits_for_or_interrupts_a_running_pass` (same case) |
+| `a_check_that_panics_ends_as_an_error_and_stops_its_ticker` | New test; `Backend::run` catches the panic | `backend::tests::a_command_that_panics_reports_an_error_and_frees_the_buttons` (`R13-fix1:app-wording-and-buttons`) |
+| `every_group_result_gets_a_log_line_without_paths` | Re-pointed | `app::tests::the_action_log_names_only_the_kind_and_never_a_name_or_path` (`R13-app:window-close-and-quit`); the engine log lines carry sizes and short ids only |
+| the quit button naming | New test, one shared label | `model::tests::ending_the_program_is_always_named_quit` (`R13-fix1:app-wording-and-buttons`) |
+| only the main window can start a quit by closing | Re-pointed | `app::tests::closing_the_set_up_screen_hides_and_the_main_window_follows_its_preference` (`R13-app:window-close-and-quit`) |
+| headline text per phase | Re-pointed | `model::tests::each_headline_state_reads_from_the_status_alone` (`R13-app:status-and-tray-rules`) |
+| `checking_does_not_hide_a_provider_error` | Truly retired: the world/observation model it tested is deleted; a provider error now shows as the variant's `last_error` headline (`each_headline_state_reads_from_the_status_alone`) | - |
+| per-add-on rows (`an_unavailable_add_on_...`, `a_peer_on_another_version_...`) | Truly retired: there are no per-add-on rows in SPEC v2; a peer on another version is refused by `snap_unfamiliar_version_needs_confirmation_and_product_mismatch_is_refused` | - |

@@ -30,7 +30,7 @@ mod win;
 use std::path::PathBuf;
 
 use gpui::{px, size, AppContext, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions};
-use wow_sync_snap::{EnrollRequest, GroupChoice, Setup};
+use wow_sync_snap::{EnrollRequest, GroupChoice, Setup, SnapError};
 
 use app::{Args, Shell};
 use backend::Backend;
@@ -120,7 +120,7 @@ fn dev_enroll(state: &std::path::Path, cli: &Cli) {
         .unwrap_or(GroupChoice::New {
             name: "My add-ons".into(),
         });
-    let req = EnrollRequest {
+    let request = |group| EnrollRequest {
         dropbox: provider.clone(),
         install_root: root.clone(),
         folder: cli.folder.clone(),
@@ -128,7 +128,14 @@ fn dev_enroll(state: &std::path::Path, cli: &Cli) {
         computer_name: cli.args.computer_name.clone(),
         confirmation: None,
     };
-    match setup.enroll(req) {
+    let mut result = setup.enroll(request(group));
+    // Another computer starting at the same moment may have made the group first: join it.
+    if matches!(result, Err(SnapError::Refused(_))) {
+        if let Some(g) = Setup::list_groups(provider).into_iter().next() {
+            result = setup.enroll(request(GroupChoice::Join { group: g.group }));
+        }
+    }
+    match result {
         Ok(i) => app::log(&format!("dev: enrolled in group {}", i.group)),
         Err(e) => app::log_error(&format!("dev: enrol failed: {e}")),
     }

@@ -7,7 +7,7 @@ discrepancy (README "Authority and approval").
 
 Maintained under E-08 and A-40. This map records locations, not progress: for
 current run state, blockers and next steps read
-`docs/runs/<run-id>/HANDOFF.md` of the latest run (run-006: [HANDOFF.md](runs/run-006/HANDOFF.md)).
+`docs/runs/<run-id>/HANDOFF.md` of the latest run (run-013: [HANDOFF.md](runs/run-013/HANDOFF.md)).
 
 ## Start here
 
@@ -24,7 +24,7 @@ current run state, blockers and next steps read
 | Observable acceptance obligations | [ACCEPTANCE.md](../ACCEPTANCE.md) | A-01..A-46 |
 | Roles, budgets, evidence, repository contract | [ENGINEERING.md](../ENGINEERING.md) | E-01..E-09 |
 | Owner decisions, model policy, run limits, data scope | [docs/OWNER-DECISIONS.md](OWNER-DECISIONS.md) | D-01.. |
-| Architecture proposal (approval status stated in the file) | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | — |
+| Architecture overview (snapshot model; status stated in the file) | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | — |
 | Direct third-party dependencies: licence, maintenance, need | [docs/DEPENDENCIES.md](DEPENDENCIES.md) | E-06 |
 
 Data-access scope (Dropbox, WoW installation) is defined only in
@@ -34,16 +34,16 @@ outside the repository.
 ## Runs, packets, evidence
 
 Run state lives under `docs/runs/<run-id>/` (D-06). Each run has the files
-below. Run-006 is the active run; the latest closed run is run-005.
+below. Run-013 is the active run; the latest closed run is run-012.
 
-| What | Where (run-006) |
+| What | Where (run-013) |
 |---|---|
-| Approved run plan (phases, packet table, spikes, stop conditions) | [PLAN.md](runs/run-006/PLAN.md) |
-| Current state and resume point for a fresh orchestrator | [HANDOFF.md](runs/run-006/HANDOFF.md) |
-| Run report | written at close; latest: [run-005 REPORT.md](runs/run-005/REPORT.md) |
-| Cumulative AI-credit and model usage ledger | [USAGE.md](runs/run-006/USAGE.md) |
-| Work packets, one per worker | [packets/](runs/run-006/packets/) |
-| Worker and verifier evidence, one file per packet | [evidence/](runs/run-006/evidence/) |
+| Approved run plan (phases, packet table, spikes, stop conditions) | [PLAN.md](runs/run-013/PLAN.md) |
+| Current state and resume point for a fresh orchestrator | [HANDOFF.md](runs/run-013/HANDOFF.md) |
+| Run report | written at close; latest: [run-012 REPORT.md](runs/run-012/REPORT.md) |
+| Cumulative AI-credit and model usage ledger | [USAGE.md](runs/run-013/USAGE.md) |
+| Work packets, one per worker | [packets/](runs/run-013/packets/) |
+| Worker and verifier evidence, one file per packet | [evidence/](runs/run-013/evidence/) |
 
 ### How a worker finds its scope
 
@@ -83,13 +83,12 @@ not here.
 |---|---|
 | Pinned toolchain and targets | [rust-toolchain.toml](../rust-toolchain.toml) |
 | Cargo virtual workspace, members, shared package metadata | [Cargo.toml](../Cargo.toml), [Cargo.lock](../Cargo.lock); members change only via owning packets |
-| Platform-free domain core | `crates/wow-sync-core/` (removed in v0.5.0); intended role in [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Snapshot engine: variant identity, setup and groups, snapshots, save/apply/restore, service | [crates/wow-sync-snap/](../crates/wow-sync-snap/); modules in [ARCHITECTURE.md](ARCHITECTURE.md) §3.1; `examples/snap_lab.rs` is the synthetic-data lab |
 | Verification tooling (not product code) | [xtask/](../xtask/) |
 | `spikes/` run-001 feasibility spikes, each its own Cargo workspace (not product code) | [spikes/](../spikes/); see Spikes below |
 | Platform adapters (filesystem, process, provider) | [crates/wow-sync-adapters/](../crates/wow-sync-adapters/) |
-| Runtime: port implementations over adapters, `SliceService`, failure-injecting effects, e2e slice tests | `crates/wow-sync-runtime/` (removed in v0.5.0) |
-| GPUI shell (tray, window, G1-G9 screens) and `devkit` synthetic-install helper | [crates/wow-sync-app/](../crates/wow-sync-app/) |
-| Frozen D-21 UI prototype over fake scenarios; only D-21 copy fixes, to be retired or merged later | `crates/wow-sync-proto/` (removed in v0.5.0); see [design/ui/prototype.md](design/ui/prototype.md) |
+| GPUI shell (tray, window, pages) and its pure view-model `model` | [crates/wow-sync-app/](../crates/wow-sync-app/) |
+| Removed in v0.5.0 (SPEC v2, D-35/D-36): `wow-sync-core`, `wow-sync-runtime`, `wow-sync-proto`; their history is in git (for example `git show 195d95e:crates/wow-sync-core/src/variant.rs`) and their retired required cases in [tests/RETIRED-CASES.md](../tests/RETIRED-CASES.md) | - |
 | macOS owner build, bundle, run and memory scripts | [tools/mac/](../tools/mac/); steps in [MAC-OWNER.md](runs/run-004/MAC-OWNER.md) |
 
 ## Spikes

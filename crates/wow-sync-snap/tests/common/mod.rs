@@ -4,12 +4,14 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 use wow_sync_adapters::testkit::{set_mtime, SyntheticInstall, TempDir};
 use wow_sync_snap::engine::{Engine, Hub};
 use wow_sync_snap::store::{Listing, Store};
-use wow_sync_snap::{EnrollRequest, GroupChoice, Kind, Setup, WowGate, WowState};
+use wow_sync_snap::{
+    Activity, EnrollRequest, GroupChoice, Kind, ProgressEvent, Setup, WowGate, WowState,
+};
 
 pub const FOLDER: &str = "_forever_";
 
@@ -67,6 +69,8 @@ pub struct Pc {
     pub state_dir: PathBuf,
     pub clock: Arc<AtomicI64>,
     pub progress: Arc<AtomicUsize>,
+    /// Every progress event with the activity the status showed at that moment.
+    pub events: Arc<Mutex<Vec<(ProgressEvent, Activity)>>>,
     pub logs: Arc<Mutex<Vec<String>>>,
     pub dropbox: PathBuf,
 }
@@ -126,14 +130,30 @@ impl World {
         let gate = TestGate::new();
         let progress = Arc::new(AtomicUsize::new(0));
         let logs = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::new(Mutex::new(Vec::new()));
         let p2 = progress.clone();
         let l2 = logs.clone();
+        let e2 = events.clone();
+        let hub_cell: Arc<OnceLock<Arc<Hub>>> = Arc::new(OnceLock::new());
+        let h2 = hub_cell.clone();
         let hub = Hub::new(
             Arc::new(move |s| l2.lock().unwrap().push(s.to_string())),
-            Arc::new(move |_| {
+            Arc::new(move |e| {
                 p2.fetch_add(1, Ordering::SeqCst);
+                let activity = h2
+                    .get()
+                    .and_then(|h| {
+                        h.status
+                            .lock()
+                            .unwrap()
+                            .variant(&e.variant)
+                            .map(|v| v.activity)
+                    })
+                    .unwrap_or_default();
+                e2.lock().unwrap().push((e.clone(), activity));
             }),
         );
+        let _ = hub_cell.set(hub.clone());
         let clock = self.clock.clone();
         let eng = Engine::open(
             &state_dir,
@@ -150,6 +170,7 @@ impl World {
             state_dir,
             clock: self.clock.clone(),
             progress,
+            events,
             logs,
             dropbox: self.dropbox.clone(),
         }
