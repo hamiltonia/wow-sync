@@ -11,3 +11,4 @@ workers).
 | Approval, before any worker (2026-12-01) | 73,400.9 | 0 (baseline) |
 
 - After R13-spike merge: 73,674.6 AIU cumulative (run-013 so far: 273.7 AIU, orchestrator session measure).
+- After R13-fix1 merge, R13-fix2 started: 75,762.0 AIU cumulative (run-013 so far: 2,361.1 AIU, orchestrator session measure; 7 of 12 worker launches used).

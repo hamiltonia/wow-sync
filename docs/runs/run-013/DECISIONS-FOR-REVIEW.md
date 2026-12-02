@@ -56,3 +56,11 @@ the reason.
   behaviour SPEC v2 keeps, and the engine copied that code without its
   tests. R13-fix1 restores those tests and checks every other retired case
   against SPEC v2.
+
+## OD-6: "Start a new group" refuses a name that already exists
+
+- **Choice (R13-fix1):** creating a group whose name already exists in the
+  Dropbox folder is refused, with a message to join it or pick another name.
+- **Alternatives:** join the existing group automatically (could join an
+  unrelated group with the same name), or number it ("My add-ons 2", the old
+  behaviour, which split two computers into two groups).
