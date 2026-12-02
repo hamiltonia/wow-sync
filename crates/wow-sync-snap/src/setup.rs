@@ -70,6 +70,8 @@ pub struct ComputerInfo {
     pub retention_settings: usize,
     /// v0.4 data still sits in the shared folder (offer `remove_v04_data`).
     pub v04_data_present: bool,
+    /// Bytes this computer keeps in its `.wowsync` folders (local backups).
+    pub local_backup_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,14 +158,72 @@ fn clear_local_state(state_dir: &Path, folder: &str) {
     let Ok(rd) = std::fs::read_dir(state_dir) else {
         return;
     };
-    let json = format!("snap-{folder}.json");
-    let prefix = format!("snap-{folder}-");
+    let safe = state::file_safe(folder);
+    let json = format!("snap-{safe}.json");
+    let prefix = format!("snap-{safe}-");
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if n == json || (n.starts_with(&prefix) && n.ends_with(".manifest")) {
             let _ = std::fs::remove_file(e.path());
         }
     }
+}
+
+/// Forgets a version's local state and removes its `.wowsync` folder (backups, staging) unless
+/// a half-finished swap still needs it.
+fn leave_variant(state_dir: &Path, v: &VariantConfig) {
+    clear_local_state(state_dir, &v.folder);
+    if !state::swap_journal_path(state_dir, &v.folder).exists() {
+        let work = v.work_dir();
+        if work.file_name().is_some_and(|n| n == ".wowsync") {
+            let _ = std::fs::remove_dir_all(work);
+        }
+    }
+}
+
+fn dir_bytes(p: &Path, depth: usize) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() && depth < 32 && !m.file_type().is_symlink() => {
+                dir_bytes(&e.path(), depth + 1)
+            }
+            Ok(m) if m.is_file() => m.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// What v0.4 left in the shared folder, for the confirmation before it is deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct V04Summary {
+    pub folder: PathBuf,
+    /// (group name, bytes)
+    pub groups: Vec<(String, u64)>,
+}
+
+pub fn v04_summary(dropbox: &Path) -> Option<V04Summary> {
+    let root = dropbox.join(layout::V04_ROOT_NAME);
+    let groups = root.join("groups");
+    let rd = std::fs::read_dir(&groups).ok()?;
+    let mut out = Vec::new();
+    for e in rd.flatten() {
+        if !e.path().is_dir() {
+            continue;
+        }
+        let id = e.file_name().to_string_lossy().to_string();
+        let name = read_json(&e.path().join("group.json"))
+            .and_then(|g| json_str(&g, "display_name"))
+            .unwrap_or(id);
+        out.push((name, dir_bytes(&e.path(), 0)));
+    }
+    out.sort();
+    Some(V04Summary {
+        folder: root,
+        groups: out,
+    })
 }
 
 fn info_of(c: &Config) -> ComputerInfo {
@@ -186,6 +246,7 @@ fn info_of(c: &Config) -> ComputerInfo {
         retention_addons: c.retention_addons,
         retention_settings: c.retention_settings,
         v04_data_present: v04_present(&c.dropbox),
+        local_backup_bytes: c.variants.iter().map(|v| dir_bytes(&v.work_dir(), 0)).sum(),
     }
 }
 
@@ -628,7 +689,7 @@ impl Setup {
             Self::put_marker(&old, &c.computer_key, &c.computer_name, c.enrolled_unix_ms)?;
         }
         for v in &c.variants {
-            clear_local_state(&self.state_dir, &v.folder);
+            leave_variant(&self.state_dir, v);
         }
         c.group = group;
         c.enrolled_unix_ms = Self::enrolled_after_removal(&c.group_dir(), &c.computer_key);
@@ -651,7 +712,7 @@ impl Setup {
         Self::put_marker(&gdir, &peer.key, &peer.name, peer.enrolled_unix_ms)?;
         if peer.key == c.computer_key {
             for v in &c.variants {
-                clear_local_state(&self.state_dir, &v.folder);
+                leave_variant(&self.state_dir, v);
             }
             let p = self.state_dir.join(state::CONFIG_FILE);
             std::fs::remove_file(&p).map_err(|e| crate::error::io_at(&p, &e))?;
@@ -662,6 +723,18 @@ impl Setup {
     /// Deletes the v0.4 data in the shared folder, after checking it is v0.4 data.
     pub fn remove_v04_data(&self) -> Result<()> {
         remove_v04_data_at(&self.load()?.dropbox)
+    }
+
+    /// The v0.4 groups in the shared folder and their sizes (R-11 confirmation text).
+    pub fn v04_summary(&self) -> Option<V04Summary> {
+        v04_summary(&self.config()?.dropbox)
+    }
+
+    /// Bytes held by this computer's `.wowsync` folders (local backups, R-15 transparency).
+    pub fn local_backup_bytes(&self) -> u64 {
+        self.config().map_or(0, |c| {
+            c.variants.iter().map(|v| dir_bytes(&v.work_dir(), 0)).sum()
+        })
     }
 }
 
@@ -691,6 +764,22 @@ fn migrate_v04(state_dir: &Path) -> Option<Config> {
     )
     .and_then(|g| json_str(&g, "display_name"))
     .unwrap_or_else(|| "Group".into());
+    // Two v0.4 groups with one name keep distinct folders: the later id gets its id appended.
+    let mut group = layout::safe_folder_name(&group_name);
+    if let Ok(rd) = std::fs::read_dir(dropbox.join(layout::V04_ROOT_NAME).join("groups")) {
+        let clash = rd.flatten().any(|e| {
+            let other = e.file_name().to_string_lossy().to_string();
+            other != gid
+                && other < gid
+                && read_json(&e.path().join("group.json"))
+                    .and_then(|g| json_str(&g, "display_name"))
+                    .is_some_and(|n| layout::safe_folder_name(&n) == group)
+        });
+        if clash {
+            let tail: String = gid.chars().take(8).collect();
+            group = layout::safe_folder_name(&format!("{group_name} {tail}"));
+        }
+    }
     let val = en.get("validation")?;
     let flag = |k: &str| val.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
     let validation = variant::VariantValidation {
@@ -707,22 +796,42 @@ fn migrate_v04(state_dir: &Path) -> Option<Config> {
         VariantVerdict::Recognized(i) | VariantVerdict::Unfamiliar(i) => i.display_label(),
         VariantVerdict::Refused(_) => folder.clone(),
     };
-    Some(Config {
+    let key = crate::desc::computer_key(&name);
+    let variants = vec![VariantConfig {
+        folder,
+        product,
+        label,
+        install_root,
+        validation,
+    }];
+    // The same checks as joining: an existing group must hold the same game version and no
+    // other computer of this name. A refusal leaves this computer to enroll again by hand.
+    if layout::group_dir(&dropbox, &group).is_dir() {
+        Setup::resolve_group(
+            &dropbox,
+            &GroupChoice::Join {
+                group: group.clone(),
+            },
+            &variants,
+            &name,
+            &key,
+            Some((&group, &key)),
+            false,
+        )
+        .ok()?;
+    }
+    let c = Config {
         schema: state::CONFIG_SCHEMA,
         dropbox,
-        group: layout::safe_folder_name(&group_name),
+        group,
         computer_id,
-        computer_key: crate::desc::computer_key(&name),
+        computer_key: key,
         computer_name: name,
         enrolled_unix_ms: now_ms(),
         retention_addons: state::DEFAULT_RETENTION_ADDONS,
         retention_settings: state::DEFAULT_RETENTION_SETTINGS,
-        variants: vec![VariantConfig {
-            folder,
-            product,
-            label,
-            install_root,
-            validation,
-        }],
-    })
+        variants,
+    };
+    Setup::write_peer(&c).ok()?;
+    Some(c)
 }

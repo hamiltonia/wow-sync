@@ -21,14 +21,49 @@ impl Engine {
         self.operation("Saving add-ons", folder, |e| e.save_inner(&vc))
     }
 
-    fn save_inner(&mut self, vc: &VariantConfig) -> Result<SaveReport> {
-        let l = self.list(vc)?;
-        self.require_ready(vc, &l)?;
+    /// A conflict only stands while the group's current settings are the ones it was about.
+    /// When a newer state has replaced them (for example another computer saved), the conflict
+    /// is over: it is cleared and this computer's kept-aside copy stays in the history.
+    pub(crate) fn reconcile_conflict(&mut self, vc: &VariantConfig, l: &Listing) -> Result<()> {
+        let mut st = self.vstate(&vc.folder);
+        let Some(c) = st.conflict.clone() else {
+            return Ok(());
+        };
+        if l.newer_format || l.arriving {
+            return Ok(());
+        }
+        let (_, cur_s) = pair(l);
+        let Some(cur_s) = cur_s else {
+            return Ok(());
+        };
+        let mine_listed = l.find(Kind::Settings, &c.mine).is_some();
+        if cur_s.desc.id == c.theirs && mine_listed {
+            return Ok(());
+        }
+        st.conflict = None;
+        self.set_vstate(&vc.folder, st)?;
+        if mine_listed {
+            self.mark_resolved(vc, &c.mine)?;
+        }
+        self.log("The settings conflict was overtaken by a newer group state; this computer's copy stays in the history");
+        Ok(())
+    }
+
+    fn refuse_if_conflict(&mut self, vc: &VariantConfig, l: &Listing) -> Result<()> {
+        self.reconcile_conflict(vc, l)?;
         if self.vstate(&vc.folder).conflict.is_some() {
             return Err(SnapError::NeedsChoice(
                 "Choose what to do about the settings conflict first.".into(),
             ));
         }
+        Ok(())
+    }
+
+    fn save_inner(&mut self, vc: &VariantConfig) -> Result<SaveReport> {
+        let l = self.list(vc)?;
+        self.require_ready(vc, &l)?;
+        self.recover_swaps(vc)?;
+        self.refuse_if_conflict(vc, &l)?;
         self.settle_settings_before_save(vc, &l)?;
         let l = self.list(vc)?;
         let (cur_a, _) = pair(&l);
@@ -46,14 +81,27 @@ impl Engine {
             }
         }
         let (s_dirty, ms) = self.changed(vc, Kind::Settings)?;
-        let reuse: Option<SnapshotDesc> = if s_dirty {
+        let lost = if s_dirty {
+            self.settings_lost(vc, &ms)
+        } else {
+            None
+        };
+        let base_snapshot: Option<SnapshotDesc> = vs
+            .settings_base
+            .as_ref()
+            .and_then(|b| l.find(Kind::Settings, &b.id))
+            .filter(|x| x.complete)
+            .map(|x| x.desc.clone());
+        if lost.is_some() && base_snapshot.is_none() {
+            return Err(SnapError::Refused(
+                "Your settings folder looks lost, and the group's last settings are not here to keep. Nothing was saved."
+                    .into(),
+            ));
+        }
+        let reuse: Option<SnapshotDesc> = if s_dirty && lost.is_none() {
             None
         } else {
-            vs.settings_base
-                .as_ref()
-                .and_then(|b| l.find(Kind::Settings, &b.id))
-                .filter(|x| x.complete)
-                .map(|x| x.desc.clone())
+            base_snapshot
         };
 
         let a_id = self.next_id(&l)?;
@@ -101,7 +149,7 @@ impl Engine {
                 id: s_desc.id.clone(),
                 archive: s_desc.archive.clone(),
             }),
-            Some(&ms),
+            lost.is_none().then_some(&ms),
         )?;
         let mut st = self.vstate(&vc.folder);
         st.last_saved = Some(a_id.clone());
@@ -196,7 +244,7 @@ impl Engine {
             .as_ref()
             .is_none_or(|b| b.archive != a.desc.archive);
         let need_a = a_diff || (explicit && self.changed(vc, Kind::Addons)?.0);
-        let need_s = match &cur_s {
+        let mut need_s = match &cur_s {
             None => false,
             Some(s) => {
                 let diff = vs
@@ -206,6 +254,18 @@ impl Engine {
                 diff || (explicit && self.changed(vc, Kind::Settings)?.0)
             }
         };
+        // Never replace settings that exist here with an empty snapshot unasked (F2).
+        if need_s && !explicit {
+            if let Some(s) = &cur_s {
+                if s.desc.files == 0 && self.walk(vc, Kind::Settings)?.files() > 0 {
+                    need_s = false;
+                    self.vm_problem(
+                        &vc.folder,
+                        "The group's settings are empty, so your settings here were left alone. Use \"Apply the group's state\" if you want to replace them.",
+                    );
+                }
+            }
+        }
         if need_a || need_s {
             self.apply(
                 vc,
@@ -308,6 +368,8 @@ impl Engine {
         self.operation("Resolving the settings conflict", folder, |e| {
             let l = e.list(&vc)?;
             e.require_ready(&vc, &l)?;
+            e.recover_swaps(&vc)?;
+            e.reconcile_conflict(&vc, &l)?;
             let st = e.vstate(&vc.folder);
             let Some(conf) = st.conflict.clone() else {
                 return Err(SnapError::Refused("There is no settings conflict.".into()));
@@ -318,8 +380,24 @@ impl Engine {
                     "The group's current state is not available yet.".into(),
                 ));
             };
+            // The add-ons the group's settings go with must be here before either choice;
+            // otherwise the settings would be recorded against add-ons this computer does not have.
+            let a_differs = st
+                .addons_base
+                .as_ref()
+                .is_none_or(|b| b.archive != a.desc.archive);
+            if a_differs && e.changed(&vc, Kind::Addons)?.0 {
+                return Err(SnapError::NeedsChoice(
+                    "The add-ons here differ from the group's and are not saved. Save or discard them first."
+                        .into(),
+                ));
+            }
             match keep {
                 Keep::Mine => {
+                    if a_differs {
+                        e.apply(&vc, &l, Some(&a), None, false)?;
+                    }
+                    let l = e.list(&vc)?;
                     let m = e.walk(&vc, Kind::Settings)?;
                     let d = e.publish_new(
                         &vc,
@@ -347,7 +425,11 @@ impl Engine {
                     ));
                 }
                 Keep::Theirs => {
-                    e.apply(&vc, &l, None, Some(&s), false)?;
+                    let mut st = e.vstate(&vc.folder);
+                    st.declined_addons = None;
+                    st.declined_settings = None;
+                    e.set_vstate(&vc.folder, st)?;
+                    e.apply(&vc, &l, a_differs.then_some(&a), Some(&s), false)?;
                     e.log("Took the group's settings; this computer's are kept in a local backup");
                 }
             }
@@ -372,11 +454,8 @@ impl Engine {
     fn restore_inner(&mut self, vc: &VariantConfig, settings_id: &str) -> Result<()> {
         let l = self.list(vc)?;
         self.require_ready(vc, &l)?;
-        if self.vstate(&vc.folder).conflict.is_some() {
-            return Err(SnapError::NeedsChoice(
-                "Choose what to do about the settings conflict first.".into(),
-            ));
-        }
+        self.recover_swaps(vc)?;
+        self.refuse_if_conflict(vc, &l)?;
         let target = l
             .find(Kind::Settings, settings_id)
             .filter(|x| x.complete)
@@ -493,27 +572,39 @@ impl Engine {
         );
         let backups = vc.work_dir().join("backups");
         std::fs::create_dir_all(&backups).map_err(|e| io_at(&backups, &e))?;
-        let mut done: Vec<Kind> = Vec::new();
-        for b in &ops {
-            let live = vc.live_dir(b.kind);
-            let bk = backups.join(format!("{}-{}", b.op, b.kind.dir()));
-            let displaced = backups.join(format!("{new_op}-{}", b.kind.dir()));
-            let r = std::fs::rename(&live, &displaced).and_then(|_| {
-                std::fs::rename(&bk, &live).inspect_err(|_| {
-                    let _ = std::fs::rename(&displaced, &live);
-                })
-            });
-            if let Err(e) = r {
-                for k in done.iter().rev() {
-                    let live = vc.live_dir(*k);
-                    let bk = backups.join(format!("{}-{}", last.op, k.dir()));
-                    let displaced = backups.join(format!("{new_op}-{}", k.dir()));
-                    let _ = std::fs::rename(&live, &bk);
-                    let _ = std::fs::rename(&displaced, &live);
+        self.recover_swaps(vc)?;
+        let entries: Vec<state::SwapEntry> = ops
+            .iter()
+            .map(|b| {
+                let live_manifest = state::manifest_path(&self.state_dir, &vc.folder, b.kind);
+                let saved_manifest =
+                    state::backup_manifest_path(&self.state_dir, &vc.folder, &new_op, b.kind);
+                let _ = std::fs::copy(&live_manifest, &saved_manifest);
+                state::SwapEntry {
+                    kind: b.kind,
+                    live: vc.live_dir(b.kind),
+                    displaced: backups.join(format!("{new_op}-{}", b.kind.dir())),
+                    source: backups.join(format!("{}-{}", b.op, b.kind.dir())),
+                    had_live: true,
+                    live_manifest,
+                    saved_manifest,
                 }
-                return Err(io_at(&live, &e));
+            })
+            .collect();
+        let journal = state::SwapJournal {
+            op: new_op.clone(),
+            undo: true,
+            entries,
+            targets: Vec::new(),
+        };
+        if let Err(e) = self.undo_swap(vc, &journal) {
+            if !self.crashed {
+                if self.rollback_swap(vc, &journal).is_ok() {
+                    state::remove_swap_journal(&self.state_dir, &vc.folder);
+                }
+                return Err(e);
             }
-            done.push(b.kind);
+            return Err(e);
         }
         let mut st = self.vstate(&vc.folder);
         let now = self.now();
@@ -525,13 +616,10 @@ impl Engine {
             };
             let live_m = state::manifest_path(&self.state_dir, &vc.folder, kind);
             let bk_m = state::backup_manifest_path(&self.state_dir, &vc.folder, &b.op, kind);
-            let disp_m = state::backup_manifest_path(&self.state_dir, &vc.folder, &new_op, kind);
-            let _ = std::fs::copy(&live_m, &disp_m);
             if std::fs::copy(&bk_m, &live_m).is_err() {
                 let m = self.walk(vc, kind)?;
                 self.save_manifest(vc, kind, &m)?;
             }
-            let _ = std::fs::remove_file(&bk_m);
             match kind {
                 Kind::Addons => {
                     st.addons_base = b.prev_base.clone();
@@ -551,8 +639,33 @@ impl Engine {
             });
         }
         self.trim_backups(vc, &mut st);
+        self.crash_point()?;
         self.set_vstate(&vc.folder, st)?;
+        self.crash_point()?;
+        state::remove_swap_journal(&self.state_dir, &vc.folder);
+        for b in &ops {
+            let _ = std::fs::remove_file(state::backup_manifest_path(
+                &self.state_dir,
+                &vc.folder,
+                &b.op,
+                b.kind,
+            ));
+        }
         self.log("Undid the last sync: the previous state is back; the group's state will not be applied again until it changes");
+        Ok(())
+    }
+
+    /// The renames of an undo: the live folders become the new backups and the old backups
+    /// become live again. The journal is written first so a crash is recovered.
+    fn undo_swap(&mut self, vc: &VariantConfig, j: &state::SwapJournal) -> Result<()> {
+        state::save_swap_journal(&self.state_dir, &vc.folder, j)?;
+        self.crash_point()?;
+        for en in &j.entries {
+            std::fs::rename(&en.live, &en.displaced).map_err(|e| io_at(&en.live, &e))?;
+            self.crash_point()?;
+            std::fs::rename(&en.source, &en.live).map_err(|e| io_at(&en.live, &e))?;
+            self.crash_point()?;
+        }
         Ok(())
     }
 
@@ -625,7 +738,11 @@ impl Engine {
         ] {
             let gone: Vec<&Listed> = list
                 .iter()
-                .filter(|x| x.complete && !keep.contains(&x.desc.id))
+                .filter(|x| {
+                    x.complete
+                        && !keep.contains(&x.desc.id)
+                        && self.now() - x.touched_ms >= crate::store::INFLIGHT_MS
+                })
                 .collect();
             if gone.is_empty() {
                 continue;

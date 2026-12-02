@@ -132,6 +132,37 @@ impl Engine {
         self.views.entry(folder.to_string()).or_default()
     }
 
+    pub(crate) fn vm_problem(&mut self, folder: &str, why: &str) {
+        self.vm(folder).problem = Some(why.to_string());
+    }
+
+    /// Why the live settings look lost rather than changed on purpose: the folder is gone, or
+    /// empty, or holds under half of what this computer last synced from a sizeable set.
+    pub(crate) fn settings_lost(
+        &self,
+        vc: &VariantConfig,
+        now_m: &crate::manifest::Manifest,
+    ) -> Option<String> {
+        let vs = self.vstate(&vc.folder);
+        vs.settings_base.as_ref()?;
+        let base = crate::manifest::load(&crate::state::manifest_path(
+            &self.state_dir,
+            &vc.folder,
+            Kind::Settings,
+        ))
+        .ok()
+        .flatten()?;
+        let (was, is) = (base.files(), now_m.files());
+        let gone = !vc.settings_dir().is_dir();
+        if was > 0 && (gone || is == 0 || (was >= 10 && is * 2 < was)) {
+            Some(format!(
+                "Your settings folder is missing or nearly empty ({is} files, it had {was}), so it was not shared. Use \"Apply the group's state\" to bring your settings back."
+            ))
+        } else {
+            None
+        }
+    }
+
     fn eval_variant(&mut self, vc: &VariantConfig) -> Result<()> {
         let folder = vc.folder.clone();
         let now = self.now();
@@ -179,6 +210,20 @@ impl Engine {
             self.views.insert(folder, view);
             return Ok(());
         }
+        if wow.closed() {
+            if let Err(e) = self.recover_swaps(vc) {
+                view.last_error = Some(e.to_string());
+                view.headline = e.to_string();
+                self.views.insert(folder, view);
+                return Ok(());
+            }
+        } else if crate::state::swap_journal_path(&self.state_dir, &folder).exists() {
+            view.waiting_for_wow = true;
+            view.headline =
+                "An update was interrupted; waiting for WoW to close to finish it.".into();
+            self.views.insert(folder, view);
+            return Ok(());
+        }
         let verdict = variant::verdict(&vc.install_root, &vc.folder);
         if let Err(r) = variant::confirm_enrolled(&verdict, &vc.validation) {
             view.last_error = Some(variant::refuse_text(&r));
@@ -187,6 +232,15 @@ impl Engine {
             return Ok(());
         }
         let l = store.list(now)?;
+        let own_key = self
+            .cfg
+            .as_ref()
+            .map(|c| c.computer_key.clone())
+            .unwrap_or_default();
+        if store.clean_tmps(now, &own_key) > 0 {
+            self.log("Removed an unfinished upload left by an earlier run");
+        }
+        self.reconcile_conflict(vc, &l)?;
         view.needs_app_update = l.newer_format;
         view.waiting_for_dropbox = l.arriving;
         view.warnings = l.warnings.clone();
@@ -235,6 +289,12 @@ impl Engine {
     ) -> Result<()> {
         let folder = vc.folder.clone();
         let vs = self.vstate(&folder);
+        if let (Some(conf), Some(s)) = (&vs.conflict, s) {
+            if conf.theirs == s.desc.id {
+                self.show_conflict(l, s, &conf.mine);
+                return Ok(());
+            }
+        }
         let declined_a = vs.declined_addons.as_deref() == Some(a.desc.archive.as_str());
         let a_new = vs
             .addons_base
@@ -252,8 +312,25 @@ impl Engine {
                 self.vm(&folder).waiting_for_wow = true;
                 return Ok(());
             }
+            // A-14: unshared settings are published first, linked to the add-ons they were made
+            // with, so the incoming save cannot silently take them over.
+            let mut l_apply: Option<Listing> = None;
+            let base_is_current = vs
+                .settings_base
+                .as_ref()
+                .is_some_and(|b| s.is_none_or(|s| s.desc.archive == b.archive));
+            if s_changed && vs.addons_base.is_some() && base_is_current {
+                let before = self.vstate(&folder).settings_base.map(|b| b.id);
+                self.publish_settings(vc, l, a)?;
+                if self.vstate(&folder).settings_base.map(|b| b.id) != before {
+                    self.log(
+                        "Your unshared settings were shared before the new add-ons were applied. To get them back later, restore that settings snapshot from History.",
+                    );
+                    l_apply = Some(self.list(vc)?);
+                }
+            }
             return self.operation("Applying the group's state", &folder, |e| {
-                e.apply_current_state(vc, l, false, true)
+                e.apply_current_state(vc, l_apply.as_ref().unwrap_or(l), false, true)
             });
         }
         if !declined_a {
@@ -358,11 +435,44 @@ impl Engine {
         }
     }
 
-    /// Publishes this computer's changed settings as the group's, linked to the current add-ons.
+    /// Publishes this computer's changed settings as the group's, linked to the add-ons they
+    /// were made with. Settings that look lost rather than changed are not shared (F2), and
+    /// settings are never linked to add-ons this computer is not running (F4).
     fn publish_settings(&mut self, vc: &VariantConfig, l: &Listing, a: &Listed) -> Result<()> {
         let folder = vc.folder.clone();
+        let m = self.walk(vc, Kind::Settings)?;
+        if let Some(why) = self.settings_lost(vc, &m) {
+            self.vm_problem(&folder, &why);
+            return Ok(());
+        }
+        let vs = self.vstate(&folder);
+        let mut link = a.desc.id.clone();
+        if let Some(b) = vs
+            .addons_base
+            .as_ref()
+            .filter(|b| b.archive != a.desc.archive)
+        {
+            // The group's add-ons were declined or undone here: these settings belong to the
+            // add-ons this computer runs, not to the group's current ones.
+            let (a_changed, _) = self.changed(vc, Kind::Addons)?;
+            let held = l
+                .addons
+                .iter()
+                .rev()
+                .find(|x| x.complete && x.desc.archive == b.archive);
+            match (a_changed, held) {
+                (false, Some(h)) => link = h.desc.id.clone(),
+                (false, None) => {
+                    self.vm_problem(
+                        &folder,
+                        "Your settings changed, but the add-ons they go with are no longer kept, so they were not shared.",
+                    );
+                    return Ok(());
+                }
+                _ => return Ok(()),
+            }
+        }
         self.operation("Sharing settings", &folder, |e| {
-            let m = e.walk(vc, Kind::Settings)?;
             let parent = e.vstate(&vc.folder).settings_base.map(|b| b.id);
             let d = e.publish_new(
                 vc,
@@ -371,7 +481,7 @@ impl Engine {
                 &m,
                 crate::engine::Meta {
                     parent,
-                    addons: Some(a.desc.id.clone()),
+                    addons: Some(link),
                     ..crate::engine::Meta::normal()
                 },
             )?;
@@ -495,6 +605,13 @@ impl Engine {
         let v = self.vm(&folder);
         v.computers = rows;
         let _ = wow_closed;
+        if let (Some(conf), Some(s)) = (&vs.conflict, &cur_s) {
+            if conf.theirs == s.desc.id {
+                let (conf_mine, s) = (conf.mine.clone(), s.clone());
+                self.show_conflict(l, &s, &conf_mine);
+            }
+        }
+        let v = self.vm(&folder);
         let headline = headline_of(v);
         v.headline = headline.clone();
         if let Some(r) = v.computers.iter_mut().find(|r| r.is_this) {
@@ -504,6 +621,7 @@ impl Engine {
                     && v.prompt.is_none()
                     && !v.addons_changed_here
                     && v.last_error.is_none()
+                    && v.problem.is_none()
                     && !v.no_snapshot_yet,
             );
         }
@@ -604,6 +722,8 @@ fn headline_of(v: &VariantStatus) -> String {
         "Update WoW Sync: the shared data was written by a newer version.".into()
     } else if let Some(e) = &v.last_error {
         e.clone()
+    } else if let Some(p) = &v.problem {
+        p.clone()
     } else if v.prompt.is_some() {
         "Needs your decision.".into()
     } else if v.waiting_for_wow {

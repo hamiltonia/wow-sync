@@ -75,6 +75,10 @@ pub struct Engine {
     pub(crate) generation: u64,
     pub(crate) idle_ms: i64,
     pub(crate) status_file: Option<(String, i64)>,
+    /// Test hook: stop dead (as a crash would) at the nth step of a folder swap.
+    pub(crate) crash_at: Option<usize>,
+    pub(crate) crash_steps: usize,
+    pub(crate) crashed: bool,
 }
 
 pub(crate) struct Meta {
@@ -164,9 +168,115 @@ impl Engine {
             generation: 0,
             idle_ms: 60_000,
             status_file: None,
+            crash_at: None,
+            crash_steps: 0,
+            crashed: false,
         };
         e.reload()?;
         Ok(e)
+    }
+
+    /// Test hook: the swap stops without cleaning up at its nth step (0-based), the way a
+    /// killed process would. `swap_steps` says how many steps a swap passed.
+    #[doc(hidden)]
+    pub fn crash_at_swap_step(&mut self, n: Option<usize>) {
+        self.crash_at = n;
+        self.crash_steps = 0;
+        self.crashed = false;
+    }
+
+    #[doc(hidden)]
+    pub fn swap_steps(&self) -> usize {
+        self.crash_steps
+    }
+
+    #[doc(hidden)]
+    pub fn swap_crashed(&self) -> bool {
+        self.crashed
+    }
+
+    pub(crate) fn crash_point(&mut self) -> Result<()> {
+        if self.crashed {
+            return Err(SnapError::Io("injected crash".into()));
+        }
+        if self.crash_at == Some(self.crash_steps) {
+            self.crashed = true;
+            return Err(SnapError::Io("injected crash".into()));
+        }
+        self.crash_steps += 1;
+        Ok(())
+    }
+
+    /// Finishes or undoes a folder swap a crash interrupted (A-22): every folder is either
+    /// fully the old one or fully the new one, never half-moved. Needs the game closed.
+    pub(crate) fn recover_swaps(&mut self, vc: &VariantConfig) -> Result<()> {
+        if self.crashed {
+            // A simulated dead process does not recover itself.
+            return Ok(());
+        }
+        let Some(j) = state::load_swap_journal(&self.state_dir, &vc.folder)? else {
+            return Ok(());
+        };
+        self.require_closed(vc)?;
+        let vs = self.vstate(&vc.folder);
+        let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+        let done = vs.backups.iter().any(|b| b.op == j.op)
+            || (!j.undo
+                && j.entries.iter().all(|e| !e.had_live)
+                && j.entries
+                    .iter()
+                    .all(|e| exists(&e.live) && !exists(&e.source))
+                && j.targets.iter().all(|t| {
+                    let b = match t.kind {
+                        Kind::Addons => &vs.addons_base,
+                        Kind::Settings => &vs.settings_base,
+                    };
+                    b.as_ref().is_some_and(|b| b.id == t.id)
+                }));
+        if done {
+            self.log("Finished recording an update that was interrupted");
+        } else {
+            self.rollback_swap(vc, &j)?;
+            self.log("Undid an update that was interrupted; your files are as they were before it");
+        }
+        state::remove_swap_journal(&self.state_dir, &vc.folder);
+        clean_staging(&vc.work_dir());
+        Ok(())
+    }
+
+    /// Puts every folder of an unfinished swap back and restores the manifests.
+    pub(crate) fn rollback_swap(&self, vc: &VariantConfig, j: &state::SwapJournal) -> Result<()> {
+        let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+        let discard = vc.work_dir().join(format!("discard-{}", j.op));
+        for en in j.entries.iter().rev() {
+            let aside = |from: &Path| -> Result<()> {
+                if !exists(&en.source) && en.source.parent().is_some_and(|p| p.is_dir()) {
+                    rename_retry(from, &en.source)
+                } else {
+                    std::fs::create_dir_all(&discard).map_err(|e| io_at(&discard, &e))?;
+                    rename_retry(from, &discard.join(en.kind.dir()))
+                }
+            };
+            if en.had_live {
+                if exists(&en.displaced) {
+                    if exists(&en.live) {
+                        aside(&en.live)?;
+                    }
+                    rename_retry(&en.displaced, &en.live)?;
+                }
+            } else if exists(&en.live) && !exists(&en.source) {
+                aside(&en.live)?;
+            }
+            if exists(&en.saved_manifest) {
+                std::fs::copy(&en.saved_manifest, &en.live_manifest)
+                    .map_err(|e| io_at(&en.live_manifest, &e))?;
+                let _ = std::fs::remove_file(&en.saved_manifest);
+            } else if !en.had_live {
+                let _ = std::fs::remove_file(&en.live_manifest);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&discard);
+        Ok(())
     }
 
     /// Re-reads configuration and local state (after setup changed them).
@@ -463,7 +573,10 @@ impl Engine {
             bytes: src.bytes,
         };
         let d = self.make_desc(vc, src.kind, &id, &src.archive, &info, meta)?;
-        self.store(vc)?.write_desc(&d)?;
+        // Touch the source so another computer's prune keeps it while this reference travels.
+        let store = self.store(vc)?;
+        store.touch_desc(src)?;
+        store.write_desc(&d)?;
         Ok(d)
     }
 
@@ -577,6 +690,7 @@ impl Engine {
         preserve_settings: bool,
     ) -> Result<()> {
         self.require_closed(vc)?;
+        self.recover_swaps(vc)?;
         let folder = vc.folder.clone();
         let store = self.store(vc)?;
         let mut targets: Vec<&Listed> = Vec::new();
@@ -655,69 +769,98 @@ impl Engine {
         }
         let backups = work.join("backups");
         std::fs::create_dir_all(&backups).map_err(|e| io_at(&backups, &e))?;
-        let mut swapped: Vec<(Kind, PathBuf, Option<PathBuf>)> = Vec::new();
+        let mut entries: Vec<state::SwapEntry> = Vec::new();
         for t in &targets {
             let kind = t.desc.kind;
             let live = vc.live_dir(kind);
-            let new = staging.join(kind.dir());
-            let bk = backups.join(format!("{op}-{}", kind.dir()));
-            let r = (|| -> Result<Option<PathBuf>> {
-                let had = std::fs::symlink_metadata(&live).is_ok();
-                if had {
-                    rename_retry(&live, &bk)?;
-                } else if let Some(p) = live.parent() {
-                    std::fs::create_dir_all(p).map_err(|e| io_at(p, &e))?;
-                }
-                if let Err(e) = rename_retry(&new, &live) {
-                    if had {
-                        let _ = std::fs::rename(&bk, &live);
-                    }
-                    return Err(e);
-                }
-                Ok(had.then_some(bk.clone()))
-            })();
-            match r {
-                Ok(b) => swapped.push((kind, live, b)),
-                Err(e) => {
-                    for (_, live, b) in swapped.iter().rev() {
-                        if let Some(b) = b {
-                            let discard = work.join(format!("discard-{op}"));
-                            if std::fs::rename(live, &discard).is_ok() {
-                                let _ = std::fs::rename(b, live);
-                                let _ = std::fs::remove_dir_all(&discard);
-                            }
-                        }
-                    }
-                    let _ = std::fs::remove_dir_all(&staging);
-                    return Err(e);
-                }
+            let had_live = std::fs::symlink_metadata(&live).is_ok();
+            let saved_manifest = state::backup_manifest_path(&self.state_dir, &folder, &op, kind);
+            let live_manifest = state::manifest_path(&self.state_dir, &folder, kind);
+            if had_live {
+                let _ = std::fs::copy(&live_manifest, &saved_manifest);
             }
+            entries.push(state::SwapEntry {
+                kind,
+                live,
+                displaced: backups.join(format!("{op}-{}", kind.dir())),
+                source: staging.join(kind.dir()),
+                had_live,
+                live_manifest,
+                saved_manifest,
+            });
         }
-        let _ = std::fs::remove_dir_all(&staging);
+        let journal = state::SwapJournal {
+            op: op.clone(),
+            undo: false,
+            entries,
+            targets: targets
+                .iter()
+                .map(|t| state::SwapTarget {
+                    kind: t.desc.kind,
+                    id: t.desc.id.clone(),
+                    archive: t.desc.archive.clone(),
+                })
+                .collect(),
+        };
+        let swapped = match self.swap_and_record(vc, &targets, &journal, &staging, &work) {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        if !self.crashed {
+            if self.rollback_swap(vc, &journal).is_ok() {
+                state::remove_swap_journal(&self.state_dir, &folder);
+            }
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        Err(swapped)
+    }
+
+    fn swap_and_record(
+        &mut self,
+        vc: &VariantConfig,
+        targets: &[&Listed],
+        journal: &state::SwapJournal,
+        staging: &Path,
+        work: &Path,
+    ) -> Result<()> {
+        let folder = vc.folder.clone();
+        let op = journal.op.clone();
+        let _ = work;
+        state::save_swap_journal(&self.state_dir, &folder, journal)?;
+        self.crash_point()?;
+        for en in &journal.entries {
+            if en.had_live {
+                rename_retry(&en.live, &en.displaced)?;
+                self.crash_point()?;
+            } else if let Some(p) = en.live.parent() {
+                std::fs::create_dir_all(p).map_err(|e| io_at(p, &e))?;
+            }
+            rename_retry(&en.source, &en.live)?;
+            self.crash_point()?;
+        }
+        let _ = std::fs::remove_dir_all(staging);
+        self.crash_point()?;
 
         // The swap is done; record it.
         let mut vs = self.vstate(&folder);
         let unix_ms = self.now();
         vs.last_sync_unix_ms = unix_ms;
-        for (kind, _, had) in &swapped {
+        for en in &journal.entries {
+            let kind = en.kind;
             let prev = match kind {
                 Kind::Addons => vs.addons_base.clone(),
                 Kind::Settings => vs.settings_base.clone(),
             };
-            if had.is_some() {
-                let src = state::manifest_path(&self.state_dir, &folder, *kind);
-                let dst = state::backup_manifest_path(&self.state_dir, &folder, &op, *kind);
-                let _ = std::fs::copy(&src, &dst);
+            if en.had_live {
                 vs.backups.push(Backup {
                     op: op.clone(),
-                    kind: *kind,
+                    kind,
                     unix_ms,
                     prev_base: prev,
                 });
             }
         }
-        self.trim_backups(vc, &mut vs);
-        for t in &targets {
+        for t in targets {
             let kind = t.desc.kind;
             let base = BaseRef {
                 id: t.desc.id.clone(),
@@ -744,7 +887,12 @@ impl Engine {
                 human_bytes(t.desc.bytes)
             ));
         }
-        self.set_vstate(&folder, vs)?;
+        self.crash_point()?;
+        self.set_vstate(&folder, vs.clone())?;
+        self.crash_point()?;
+        state::remove_swap_journal(&self.state_dir, &folder);
+        self.trim_backups(vc, &mut vs);
+        let _ = self.set_vstate(&folder, vs);
         if let Some(c) = self.cache.get_mut(&folder) {
             c.a_changed = false;
             c.s_changed = false;
@@ -765,7 +913,7 @@ impl Engine {
             let dest = staging.join(kind.dir());
             let mut tick = self.ticker(&vc.folder, kind, Phase::Extracting);
             let p = store.archive_path(kind, &t.desc.archive);
-            let x = archive::extract(
+            let x = archive::extract_verified(
                 &p,
                 &dest,
                 Limits {
@@ -773,6 +921,7 @@ impl Engine {
                     bytes: t.desc.bytes,
                 },
                 filter_of(kind),
+                Some(&t.desc.sha256),
                 &self.hub.cancel,
                 &mut tick,
             )?;

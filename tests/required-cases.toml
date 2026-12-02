@@ -580,3 +580,94 @@ tests = [
     "backend::tests::a_command_that_panics_reports_an_error_and_frees_the_buttons",
 ]
 # <<< section: R13-fix1
+
+# >>> section: R13-fix2
+[[case]]
+id = "R13-fix2:f1-stale-conflict"
+tier = "offline"
+tests = [
+    "r13fix2_f1_a_conflict_overtaken_by_a_new_save_is_cleared_and_nothing_is_blocked",
+    "r13fix2_f1_a_pending_conflict_still_asks_and_blocks_save_and_restore",
+]
+
+[[case]]
+id = "R13-fix2:f2-lost-settings-not-shared"
+tier = "offline"
+tests = [
+    "r13fix2_f2_a_missing_settings_folder_is_not_shared_and_says_so",
+    "r13fix2_f2_losing_most_settings_files_is_not_shared",
+    "r13fix2_f2_save_with_a_lost_settings_folder_keeps_the_group_settings",
+    "r13fix2_f2_empty_group_settings_are_not_applied_over_local_settings",
+    "model::tests::each_headline_state_reads_from_the_status_alone",
+]
+
+[[case]]
+id = "R13-fix2:f3-crash-safe-swap"
+tier = "offline"
+tests = [
+    "r13fix2_f3_a_crash_at_any_step_of_an_apply_leaves_folders_whole",
+    "r13fix2_f3_a_crash_at_any_step_of_an_undo_leaves_folders_whole",
+    "r13fix2_f3_a_missing_live_folder_after_a_crash_is_restored_not_shared_as_empty",
+]
+
+[[case]]
+id = "R13-fix2:f4-f6-links-and-keep-choices"
+tier = "offline"
+tests = [
+    "r13fix2_f4_settings_after_undo_stay_linked_to_the_addons_this_computer_has",
+    "r13fix2_f4_settings_are_not_shared_while_the_addons_here_are_unsaved_after_undo",
+    "r13fix2_f6_keep_theirs_brings_the_matching_addons_with_the_settings",
+    "r13fix2_f6_keep_mine_after_a_new_save_applies_the_addons_before_linking_settings",
+]
+
+[[case]]
+id = "R13-fix2:f7-f9-store-trust-and-cleanup"
+tier = "offline"
+tests = [
+    "r13fix2_f7_a_description_that_names_an_archive_outside_the_folder_is_not_trusted",
+    "r13fix2_f8_unfinished_uploads_are_cleaned_up",
+    "r13fix2_f9_a_young_snapshot_is_not_pruned_and_an_old_missing_one_is_reported",
+    "r13fix2_f9_a_description_whose_data_was_removed_is_reported",
+]
+
+[[case]]
+id = "R13-fix2:f10-f12-v04-and-leaving"
+tier = "offline"
+tests = [
+    "r13fix2_f10_the_v04_summary_names_each_group_and_its_size",
+    "r13fix2_f11_two_v04_groups_with_one_name_keep_separate_folders_and_the_computer_is_listed",
+    "r13fix2_f12_switching_group_removes_the_local_backup_folder",
+    "r13fix2_f12_an_unfinished_swap_keeps_the_local_backup_folder_when_leaving",
+]
+
+[[case]]
+id = "R13-fix2:f13-f14-extract-and-names"
+tier = "offline"
+tests = [
+    "archive::tests::r13fix2_f13_extract_fails_when_the_bytes_read_are_not_the_bytes_hashed",
+    "archive::tests::r13fix2_f14_reserved_device_names_include_dollar_and_superscript_forms",
+]
+
+[[case]]
+id = "R13-fix2:A-14"
+tier = "offline"
+tests = [
+    "r13fix2_a14_unpublished_settings_are_published_linked_to_the_old_addons_before_a_save_applies",
+    "r13fix2_a14_unsaved_addons_are_asked_about_and_the_replaced_copy_is_in_the_local_backup",
+]
+
+[[case]]
+id = "R13-fix2:A-36"
+tier = "offline"
+tests = ["r13fix2_a36_data_from_a_newer_format_is_not_overwritten_and_guidance_is_shown"]
+
+[[case]]
+id = "R13-fix2:A-19"
+tier = "offline"
+tests = ["r13fix2_a19_restore_applies_the_linked_addons_then_the_settings_and_a_failure_changes_nothing"]
+
+[[case]]
+id = "R13-fix2:A-03"
+tier = "offline"
+tests = ["r13fix2_a03_account_folders_mirror_as_is_including_case_and_unicode_names"]
+# <<< section: R13-fix2

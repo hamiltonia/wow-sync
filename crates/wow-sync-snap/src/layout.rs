@@ -55,11 +55,8 @@ pub fn safe_folder_name(name: &str) -> String {
     s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let s = s.trim_matches(|c: char| c == '.' || c == ' ').to_string();
     let s: String = s.chars().take(60).collect();
-    let stem = s.split('.').next().unwrap_or("").to_ascii_lowercase();
-    let reserved = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
-        || (stem.len() == 4
-            && (stem.starts_with("com") || stem.starts_with("lpt"))
-            && stem.as_bytes()[3].is_ascii_digit());
+    let stem = s.split('.').next().unwrap_or("");
+    let reserved = crate::archive::is_reserved_stem(stem);
     if s.is_empty() {
         "Group".to_string()
     } else if reserved {

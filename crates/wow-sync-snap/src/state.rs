@@ -154,7 +154,7 @@ pub fn backup_manifest_path(state_dir: &Path, folder: &str, op: &str, kind: Kind
     ))
 }
 
-fn file_safe(s: &str) -> String {
+pub fn file_safe(s: &str) -> String {
     s.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
@@ -164,6 +164,63 @@ fn file_safe(s: &str) -> String {
             }
         })
         .collect()
+}
+
+/// One folder replaced by a swap: `live` is moved to `displaced`, then `source` is moved to
+/// `live`. Undoing it puts `live` back at `source` and `displaced` back at `live`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwapEntry {
+    pub kind: Kind,
+    pub live: PathBuf,
+    pub displaced: PathBuf,
+    pub source: PathBuf,
+    /// The live folder existed before the swap.
+    pub had_live: bool,
+    /// Where the base manifest was before the swap, and the copy kept of it.
+    pub live_manifest: PathBuf,
+    pub saved_manifest: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwapTarget {
+    pub kind: Kind,
+    pub id: String,
+    pub archive: String,
+}
+
+/// Written before the first rename of a swap and removed when the swap is recorded, so a crash
+/// in between is finished or rolled back at the next start (A-22).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwapJournal {
+    pub op: String,
+    /// An undo of a swap (the displaced folders become backups) rather than an apply.
+    pub undo: bool,
+    pub entries: Vec<SwapEntry>,
+    /// An apply: the bases it will record.
+    pub targets: Vec<SwapTarget>,
+}
+
+pub fn swap_journal_path(state_dir: &Path, folder: &str) -> PathBuf {
+    state_dir.join(format!("snap-{}-swap.json", file_safe(folder)))
+}
+
+pub fn load_swap_journal(state_dir: &Path, folder: &str) -> Result<Option<SwapJournal>> {
+    let p = swap_journal_path(state_dir, folder);
+    match read_bounded(&p, STATE_LIMIT)? {
+        None => Ok(None),
+        Some(b) => serde_json::from_slice(&b)
+            .map(Some)
+            .map_err(|e| SnapError::Corrupt(format!("{}: {e}", p.display()))),
+    }
+}
+
+pub fn save_swap_journal(state_dir: &Path, folder: &str, j: &SwapJournal) -> Result<()> {
+    let b = serde_json::to_vec_pretty(j).map_err(|e| SnapError::Io(e.to_string()))?;
+    write_atomic(&swap_journal_path(state_dir, folder), &b)
+}
+
+pub fn remove_swap_journal(state_dir: &Path, folder: &str) {
+    let _ = std::fs::remove_file(swap_journal_path(state_dir, folder));
 }
 
 pub fn load_vstate(state_dir: &Path, folder: &str) -> Result<VState> {

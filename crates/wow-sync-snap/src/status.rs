@@ -99,6 +99,9 @@ pub struct VariantStatus {
     pub no_snapshot_yet: bool,
     pub activity: Activity,
     pub last_error: Option<String>,
+    /// Something needs a person before settings can be shared or applied automatically, for
+    /// example a missing or emptied settings folder. Nothing is overwritten while it stands.
+    pub problem: Option<String>,
     /// For example "Your save of 12:03 was replaced by Laptop's save 2 minutes later."
     pub superseded: Vec<String>,
     pub warnings: Vec<String>,
