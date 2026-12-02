@@ -152,6 +152,57 @@ impl Shell {
             let pc = self.prompt_view(i, v, &p, cx);
             card = card.child(pc);
         }
+        if let Some(lost) = v.settings_lost {
+            let busy = self.busy();
+            let mut b = div()
+                .p(u(12.))
+                .rounded(u(8.))
+                .border_1()
+                .border_color(rgb(pal.fg(Tone::Help)))
+                .flex()
+                .flex_col()
+                .gap(u(6.))
+                .id(SharedString::from(format!("settings-lost-{i}")))
+                .role(Role::Group)
+                .aria_label("This computer's settings look lost")
+                .child(self.title("This computer's settings look lost"))
+                .child(self.muted(format!(
+                    "This computer has {} settings files; the group has {}. Nothing was shared. Choose what should happen.",
+                    lost.now, lost.group
+                )));
+            if busy {
+                b = b.child(self.muted("Unavailable while working."));
+            } else {
+                let apply = self.btn(
+                    &format!("lost-apply-{i}"),
+                    "Apply the group's settings",
+                    Bk::Primary,
+                    Act::ApplyGroupSettings(v.variant.clone()),
+                    cx,
+                );
+                let share = self.btn(
+                    &format!("lost-share-{i}"),
+                    "Share this computer's settings as they are",
+                    Bk::Secondary,
+                    Act::ShareSettingsAsk {
+                        variant: v.variant.clone(),
+                        removed: lost.removed(),
+                        now: lost.now,
+                        group: lost.group,
+                    },
+                    cx,
+                );
+                b = b.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(u(8.))
+                        .child(apply)
+                        .child(share),
+                );
+            }
+            card = card.child(b);
+        }
         let save = if busy {
             self.btn_off(
                 &format!("save-{i}"),

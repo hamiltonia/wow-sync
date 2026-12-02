@@ -111,6 +111,13 @@ pub fn progress_line(v: &VariantStatus, p: Option<&ProgressEvent>) -> Option<Str
     })
 }
 
+/// The confirmation before a deliberate large settings deletion is shared with the group.
+pub fn share_settings_question(removed: u64, now: u64, group: u64) -> String {
+    format!(
+        "Share this computer's settings as they are? {removed} files will be removed from the settings of every computer in the group (this computer has {now}; the group has {group}). The previous settings stay in History, where you can restore them."
+    )
+}
+
 /// One variant's headline. Only `Activity != Idle` reads "Syncing…": a quiet check changes
 /// nothing here.
 pub fn headline(v: &VariantStatus, progress: Option<&ProgressEvent>) -> Head {
@@ -391,6 +398,22 @@ mod tests {
             variants: vs,
             removed_from_group: false,
         }
+    }
+
+    #[test]
+    fn r13fix3_n1_the_share_confirmation_names_the_counts_and_history() {
+        let t = share_settings_question(10, 3, 13);
+        assert!(t.contains("10 files will be removed"), "{t}");
+        assert!(t.contains("every computer in the group"), "{t}");
+        assert!(t.contains("this computer has 3; the group has 13"), "{t}");
+        assert!(t.contains("stay in History"), "{t}");
+        let l = crate::app::act_label(&crate::app::Act::ShareSettingsAsk {
+            variant: "Secret#1".into(),
+            removed: 10,
+            now: 3,
+            group: 13,
+        });
+        assert_eq!(l, "ShareSettingsAsk");
     }
 
     #[test]

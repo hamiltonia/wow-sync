@@ -115,6 +115,14 @@ pub enum Act {
         keep: Keep,
     },
     ResolveSettings(String),
+    ApplyGroupSettings(String),
+    ShareSettingsAsk {
+        variant: String,
+        removed: u64,
+        now: u64,
+        group: u64,
+    },
+    ShareSettings(String),
     ResolveUnsaved {
         variant: String,
         choice: UnsavedChoice,
@@ -884,6 +892,26 @@ impl Shell {
                     Ok(Payload::Note("Your settings choice was applied.".into()))
                 });
             }
+            Act::ApplyGroupSettings(v) => {
+                self.cmd("Apply the group's settings", move |svc, _| {
+                    svc.apply_current(&v)?;
+                    Ok(Payload::Note("The group's settings were applied here.".into()))
+                });
+            }
+            Act::ShareSettingsAsk {
+                variant,
+                removed,
+                now,
+                group,
+            } => self.ask(
+                model::share_settings_question(removed, now, group),
+                "Share these settings",
+                Act::ShareSettings(variant),
+            ),
+            Act::ShareSettings(v) => self.cmd("Share settings", move |svc, _| {
+                svc.share_settings_as_is(&v)?;
+                Ok(Payload::Note("This computer's settings were shared with the group.".into()))
+            }),
             Act::ResolveUnsaved { variant, choice } => {
                 self.cmd("Add-ons choice", move |svc, _| {
                     svc.resolve_unsaved_addons(&variant, choice)?;

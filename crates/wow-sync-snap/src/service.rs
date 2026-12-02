@@ -184,6 +184,10 @@ impl Service {
         self.with(|e| e.resolve_settings_conflict(variant, keep))
     }
 
+    pub fn share_settings_as_is(&self, variant: &str) -> Result<()> {
+        self.with(|e| e.share_settings_as_is(variant))
+    }
+
     pub fn resolve_unsaved_addons(&self, variant: &str, choice: UnsavedChoice) -> Result<()> {
         self.with(|e| e.resolve_unsaved_addons(variant, choice))
     }

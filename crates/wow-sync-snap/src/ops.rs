@@ -32,13 +32,17 @@ impl Engine {
         if l.newer_format || l.arriving {
             return Ok(());
         }
-        let (_, cur_s) = pair(l);
-        let Some(cur_s) = cur_s else {
+        let (cur_a, cur_s) = pair(l);
+        if cur_a.is_none() {
             return Ok(());
-        };
+        }
+        // With no complete group settings there is nothing to choose between, and nothing the
+        // person could answer: the conflict is over and this computer's copy stays in History.
         let mine_listed = l.find(Kind::Settings, &c.mine).is_some();
-        if cur_s.desc.id == c.theirs && mine_listed {
-            return Ok(());
+        if let Some(cur_s) = &cur_s {
+            if cur_s.desc.id == c.theirs && mine_listed {
+                return Ok(());
+            }
         }
         st.conflict = None;
         self.set_vstate(&vc.folder, st)?;
@@ -81,28 +85,22 @@ impl Engine {
             }
         }
         let (s_dirty, ms) = self.changed(vc, Kind::Settings)?;
-        let lost = if s_dirty {
-            self.settings_lost(vc, &ms)
-        } else {
-            None
-        };
+        if s_dirty {
+            if let Some(lost) = self.settings_lost(vc, &l, &ms) {
+                self.report_settings_lost(&vc.folder, lost);
+                return Err(SnapError::NeedsChoice(
+                    "Your settings folder looks lost, so nothing was saved. Choose first: apply the group's settings to bring yours back, or share this computer's settings as they are."
+                        .into(),
+                ));
+            }
+        }
         let base_snapshot: Option<SnapshotDesc> = vs
             .settings_base
             .as_ref()
             .and_then(|b| l.find(Kind::Settings, &b.id))
             .filter(|x| x.complete)
             .map(|x| x.desc.clone());
-        if lost.is_some() && base_snapshot.is_none() {
-            return Err(SnapError::Refused(
-                "Your settings folder looks lost, and the group's last settings are not here to keep. Nothing was saved."
-                    .into(),
-            ));
-        }
-        let reuse: Option<SnapshotDesc> = if s_dirty && lost.is_none() {
-            None
-        } else {
-            base_snapshot
-        };
+        let reuse: Option<SnapshotDesc> = if s_dirty { None } else { base_snapshot };
 
         let a_id = self.next_id(&l)?;
         let s_id = self.next_id(&l)?;
@@ -149,7 +147,7 @@ impl Engine {
                 id: s_desc.id.clone(),
                 archive: s_desc.archive.clone(),
             }),
-            lost.is_none().then_some(&ms),
+            Some(&ms),
         )?;
         let mut st = self.vstate(&vc.folder);
         st.last_saved = Some(a_id.clone());
@@ -261,7 +259,7 @@ impl Engine {
                     need_s = false;
                     self.vm_problem(
                         &vc.folder,
-                        "The group's settings are empty, so your settings here were left alone. Use \"Apply the group's state\" if you want to replace them.",
+                        "The group's settings are empty, so your settings here were left alone. Save add-ons to share yours with the group instead.",
                     );
                 }
             }
@@ -370,6 +368,50 @@ impl Engine {
             e.require_ready(&vc, &l)?;
             e.recover_swaps(&vc)?;
             e.reconcile_conflict(&vc, &l)?;
+            e.resolve_inner(&vc, &l, keep, false)
+        })
+    }
+
+    /// The confirmed way to share settings that look lost (a deliberate large deletion):
+    /// publishes this computer's settings exactly as they are, through a pending conflict if
+    /// there is one. The previous group settings stay in History.
+    pub fn share_settings_as_is(&mut self, folder: &str) -> Result<()> {
+        let vc = self.vcfg(folder)?;
+        self.operation("Sharing this computer's settings", folder, |e| {
+            let l = e.list(&vc)?;
+            e.require_ready(&vc, &l)?;
+            e.recover_swaps(&vc)?;
+            e.reconcile_conflict(&vc, &l)?;
+            if e.vstate(&vc.folder).conflict.is_some() {
+                return e.resolve_inner(&vc, &l, Keep::Mine, true);
+            }
+            let (cur_a, _) = pair(&l);
+            let Some(a) = cur_a else {
+                return Err(SnapError::Incomplete(
+                    "The group's current state is not available yet.".into(),
+                ));
+            };
+            if !e.changed(&vc, Kind::Settings)?.0 {
+                return Err(SnapError::Refused(
+                    "These settings are already the group's.".into(),
+                ));
+            }
+            e.publish_settings_with(&vc, &l, &a, true)?;
+            Ok(())
+        })
+    }
+
+    fn resolve_inner(
+        &mut self,
+        vc: &VariantConfig,
+        l: &Listing,
+        keep: Keep,
+        allow_lost: bool,
+    ) -> Result<()> {
+        let vc = vc.clone();
+        let l = l.clone();
+        let e = self;
+        {
             let st = e.vstate(&vc.folder);
             let Some(conf) = st.conflict.clone() else {
                 return Err(SnapError::Refused("There is no settings conflict.".into()));
@@ -394,6 +436,16 @@ impl Engine {
             }
             match keep {
                 Keep::Mine => {
+                    if !allow_lost {
+                        let m = e.walk(&vc, Kind::Settings)?;
+                        if let Some(lost) = e.settings_lost(&vc, &l, &m) {
+                            e.report_settings_lost(&vc.folder, lost);
+                            return Err(SnapError::NeedsChoice(
+                                "This computer's settings look lost, so they were not shared. Share them as they are to remove those files for every computer, or take the group's settings."
+                                    .into(),
+                            ));
+                        }
+                    }
                     if a_differs {
                         e.apply(&vc, &l, Some(&a), None, false)?;
                     }
@@ -439,7 +491,7 @@ impl Engine {
             e.set_vstate(&vc.folder, st)?;
             e.prune(&vc);
             Ok(())
-        })
+        }
     }
 
     // ---- restore ----------------------------------------------------------------------------
@@ -588,6 +640,7 @@ impl Engine {
                     had_live: true,
                     live_manifest,
                     saved_manifest,
+                    expected_manifest: None,
                 }
             })
             .collect();
@@ -658,6 +711,7 @@ impl Engine {
     /// The renames of an undo: the live folders become the new backups and the old backups
     /// become live again. The journal is written first so a crash is recovered.
     fn undo_swap(&mut self, vc: &VariantConfig, j: &state::SwapJournal) -> Result<()> {
+        self.ensure_alive()?;
         state::save_swap_journal(&self.state_dir, &vc.folder, j)?;
         self.crash_point()?;
         for en in &j.entries {
