@@ -22,4 +22,4 @@ Status: **approved (D-36, 2026-12-01). In progress.**
 | R13-fix3 | merged (15e66c5); N1–N5 fixed; both tiers pass | removed |
 | R13-check | merged (7cc2bb8): do not release; G1–G6 major; an incident wrote `snap-config.json` into the owner state | removed |
 | R13-fix4 | merged (19da476); both tiers pass; G4 hardened but not reproduced | removed |
-| R13-check2 | running (final targeted check, launch 11 of 12) | lab `C:\WoWSyncLab\R13-check2` |
+| R13-check2 | merged: HOLD. G1–G5 fixed (Quit 0.5–1.9 s, retention exact, upgrade path correct, memory ≤ 50.3 MiB, scenarios 1–8 pass). H1 high: invalid `--dev` lab fixture falls back to real WoW/Dropbox discovery (read only). H2: two real `WoW\Data` directory mtimes changed; not attributed to the app, which never writes to `Data`. H3: non-dev quiet timing not run (rule). H4 medium: same-minute snapshot names identical. **Paused for owner: 11 of 12 launches used.** | removed |
