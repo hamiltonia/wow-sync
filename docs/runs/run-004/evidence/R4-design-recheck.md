@@ -398,11 +398,11 @@ Links: E-08; A-23/A-34/A-37.
 ## Real crates/validators: what was and was not established
 
 Direct source inspection of
-[records.rs](../../../../crates/wow-sync-core/src/records.rs),
-[plan.rs](../../../../crates/wow-sync-core/src/plan.rs),
-[exec.rs](../../../../crates/wow-sync-core/src/exec.rs),
-[runtime service](../../../../crates/wow-sync-runtime/src/service.rs) and
-[runtime effects](../../../../crates/wow-sync-runtime/src/effects.rs)
+`records.rs` (removed in v0.5.0),
+`plan.rs` (removed in v0.5.0),
+`exec.rs` (removed in v0.5.0),
+`runtime service` (removed in v0.5.0) and
+`runtime effects` (removed in v0.5.0)
 supports these **existing slice** facts:
 
 - `Record`/`record!` currently has one `MAJOR=1`, not accepted-majors or

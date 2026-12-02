@@ -47,7 +47,7 @@ R2-slice), and `wow-sync-proto`, the frozen D-21-approved UI prototype
 
 ### 2.1 Domain core (platform-free)
 
-Home: [crates/wow-sync-core/](../crates/wow-sync-core/).
+Home: `crates/wow-sync-core/` (removed in v0.5.0).
 
 - **Owns all policy.** In the slice: variant validation (R-02), enrollment
   rules (R-03), absence-is-not-deletion (R-04), `.toc` selection, version

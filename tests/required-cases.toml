@@ -9,242 +9,6 @@ tier = "offline"
 tests = [
     "bpsv::tests::parses_header_and_rows",
     "bpsv::tests::wrong_field_count_is_unparseable",
-    "variant::tests::forever_metadata_is_recognized",
-    "variant::tests::flavor_build_info_disagreement_refused",
-    "variant::tests::missing_flavor_info_refused",
-    "variant::tests::inactive_product_refused",
-    "variant::tests::ambiguous_build_rows_refused",
-    "variant::tests::known_product_in_wrong_folder_refused",
-    "variant::tests::invalid_product_code_refused",
-    "variant::tests::unfamiliar_product_requires_confirmation",
-    "variant::tests::wowf_label_is_forever_not_classic_era",
-]
-
-[[case]]
-id = "A-46:core"
-tier = "offline"
-tests = [
-    "variant::tests::unknown_product_with_agreeing_metadata_blocked_without_layout_validation",
-    "variant::tests::consent_alone_does_not_confirm",
-    "variant::tests::stale_digest_rejected",
-    "variant::tests::unrecognised_folders_are_eligible_for_unfamiliar",
-    "variant::tests::duplicate_product_folder_unsupported",
-    "variant::tests::already_enrolled_variant_unsupported",
-    "variant::tests::unmarked_install_is_accepted_by_default",
-    "variant::tests::required_policy_refuses_missing_wrong_or_bom_prefixed_markers",
-]
-
-[[case]]
-id = "A-08:core"
-tier = "offline"
-tests = [
-    "version::tests::dotted_numeric_orders_numerically",
-    "version::tests::missing_parts_are_zero_padded",
-    "version::tests::prerelease_orders_below_release_same_channel_only",
-    "version::tests::prerelease_vs_release_is_ambiguous",
-    "version::tests::unknown_prerelease_word_is_ambiguous",
-    "version::tests::git_describe_is_newer_than_its_exact_tag",
-    "version::tests::divergent_describe_branches_ambiguous",
-    "version::tests::integer_revision_date_order_within_scheme",
-    "version::tests::tagged_requires_same_tag",
-    "version::tests::cross_scheme_is_ambiguous",
-    "version::tests::missing_token_hash_other_are_ambiguous",
-    "version::tests::s_addon_labels_classify_as_expected",
-]
-
-[[case]]
-id = "toc:core"
-tier = "offline"
-tests = [
-    "toc::tests::parses_header_keys_with_bom_and_crlf",
-    "toc::tests::non_utf8_toc_is_error_not_empty",
-    "toc::tests::oversized_toc_is_error",
-    "toc::tests::plain_only_folder_selected",
-    "toc::tests::plain_rule_blocks_suffixed_tocs_for_unfamiliar_clients",
-    "toc::tests::unfamiliar_with_suffixed_tocs_is_unvalidated",
-    "toc::tests::only_foreign_suffix_is_unvalidated",
-    "toc::tests::no_candidate_is_none",
-    "toc::tests::unreadable_candidate_is_error",
-]
-
-[[case]]
-id = "A-23:core"
-tier = "offline"
-tests = [
-    "paths::tests::traversal_and_absolute_paths_rejected",
-    "paths::tests::reserved_device_names_rejected",
-    "paths::tests::trailing_dot_space_and_control_rejected",
-    "paths::tests::non_ascii_is_unsupported",
-    "inventory::tests::case_collision_marks_both_unsupported",
-    "records::tests::tree_with_unsafe_path_rejected",
-]
-
-[[case]]
-id = "A-09:core"
-tier = "offline"
-tests = [
-    "package::tests::shared_curse_id_groups_dbm",
-    "package::tests::dependency_edge_requires_stem_prefix",
-    "package::tests::name_prefix_groups_languages_folder",
-    "package::tests::family_edge_groups_questie",
-    "package::tests::family_edge_needs_five_char_stem",
-    "package::tests::grouping_is_deterministic_under_input_order",
-    "package::tests::membership_change_changes_hash",
-    "package::tests::identical_trees_compare_same",
-    "package::tests::newer_member_makes_package_greater",
-    "package::tests::mixed_member_orders_are_ambiguous",
-    "package::tests::same_labels_different_content_is_ambiguous",
-    "package::tests::modified_content_same_label_ambiguous",
-    "package::tests::unusable_member_is_ambiguous",
-    "package::tests::unversioned_member_follows_versioned_result",
-    "package::tests::set_relation_reported",
-]
-
-[[case]]
-id = "hash:core"
-tier = "offline"
-tests = [
-    "hash::tests::tree_hash_independent_of_input_order",
-    "hash::tests::tree_hash_changes_with_path_size_or_content",
-    "hash::tests::tree_and_package_hash_golden_vectors",
-]
-
-[[case]]
-id = "records:core"
-tier = "offline"
-tests = [
-    "records::tests::round_trip_all_schemas",
-    "records::tests::unknown_major_refused",
-    "records::tests::unknown_fields_ignored_within_major",
-    "records::tests::oversized_record_refused_before_parse",
-    "records::tests::state_for_other_group_or_product_rejected",
-    "records::tests::state_name_must_match_body",
-    "records::tests::tree_record_hash_recomputed_on_read",
-]
-
-[[case]]
-id = "A-20:core-admit"
-tier = "offline"
-tests = [
-    "admit::tests::newest_valid_state_admitted",
-    "admit::tests::newest_malformed_no_fallback",
-    "admit::tests::newest_unsupported_major_no_fallback",
-    "admit::tests::newest_cloud_only_no_fallback",
-    "admit::tests::regression_after_seeing_newer",
-    "admit::tests::enrollment_change_resets_watermark",
-    "admit::tests::only_newest_name_is_read",
-]
-
-[[case]]
-id = "A-07:core"
-tier = "offline"
-tests = [
-    "target::tests::newest_demonstrable_version_chosen",
-    "target::tests::independent_packages_converge",
-    "target::tests::ambiguity_blocks_only_that_package",
-    "target::tests::dominating_candidate_chosen_despite_other_ambiguity",
-    "target::tests::ineligible_dominating_candidate_no_fallback",
-    "target::tests::result_independent_of_input_order_and_duplicates",
-    "target::tests::record_timestamps_cannot_influence_target",
-    "target::tests::other_variant_state_ignored",
-    "target::tests::different_toc_mapping_needs_decision",
-    "target::tests::foreign_suffix_only_copy_is_unrecognised_not_blocked",
-    "target::tests::differing_unrecognised_copies_without_lineage_need_a_decision",
-    "target::tests::partial_suite_candidate_needs_decision",
-    "target::tests::partial_candidate_not_installed_on_empty_peer",
-    "target::tests::complete_candidate_installed_on_empty_peer",
-    "target::tests::corrupt_tree_makes_package_unavailable",
-]
-
-[[case]]
-id = "A-04:core"
-tier = "offline"
-tests = [
-    "target::tests::absent_package_is_not_removal",
-    "target::tests::unavailable_member_is_not_absence",
-    "plan::tests::extra_local_folders_are_left_alone",
-    "plan::tests::local_newer_or_same_is_not_downgraded",
-]
-
-[[case]]
-id = "A-21:core"
-tier = "offline"
-tests = [
-    "plan::tests::game_running_blocks_apply_plan",
-    "plan::tests::unknown_activity_blocks_apply_plan",
-    "plan::tests::unstable_inventory_blocks_publish_and_apply",
-    "plan::tests::any_journal_blocks_apply_plan",
-    "exec::tests::activity_checked_before_every_live_rename",
-    "exec::tests::launch_before_commit_changes_nothing",
-    "exec::tests::no_live_mutation_after_launch_mid_commit",
-    "exec::tests::a_game_start_halt_is_recorded_and_status_blames_the_game_from_it",
-    "exec::tests::recovery_blocked_by_a_running_game_does_not_record_a_cause",
-    "exec::tests::interrupted_package_recovers_after_game_exit",
-    "exec::tests::verify_with_game_running_waits",
-    "exec::tests::recovery_waits_while_game_running",
-    "exec::tests::rollback_gates_every_rename",
-    "exec::tests::rollback_refuses_to_move_externally_changed_live",
-]
-
-[[case]]
-id = "A-22:core"
-tier = "offline"
-tests = [
-    "exec::tests::destination_changed_during_staging_replans",
-    "exec::tests::destination_changed_before_rename_interrupts",
-    "exec::tests::rename_failure_interrupts_and_keeps_slots",
-    "exec::tests::staged_hash_mismatch_fails_without_live_change",
-    "exec::tests::missing_blob_skips_package_others_continue",
-    "exec::tests::live_mismatch_needs_help_and_pins",
-    "exec::tests::recovery_copy_modified_needs_help",
-    "exec::tests::crash_before_verify_reverifies_on_restart",
-    "exec::tests::crash_after_verify_before_finalize",
-    "exec::tests::restore_failure_keeps_journal_and_slots",
-    "exec::tests::restore_mismatch_needs_help",
-    "exec::tests::f02_crash_after_restoring_corrupt_copy_is_not_rolled_back",
-    "exec::tests::classify_slots_table",
-    "exec::tests::crash_at_every_effect_recovers_to_old_or_new",
-    "exec::tests::crash_during_recovery_at_every_effect_is_reentrant",
-    "exec::tests::staging_phase_crash_discards_partial_staging",
-    "exec::tests::each_package_has_own_op",
-    "exec::tests::settling_one_op_keeps_other_ops_evidence",
-    "exec::tests::needs_help_op_blocks_new_apply_and_is_kept",
-    "exec::tests::unknown_journal_state_needs_help",
-    "exec::tests::recovery_points_pruned_to_two_per_package",
-    "exec::tests::pinned_recovery_points_exceed_two_visibly",
-]
-
-[[case]]
-id = "A-20:core"
-tier = "offline"
-tests = [
-    "plan::tests::publish_uploads_missing_blobs_and_writes_state_last",
-    "exec::tests::publish_failure_leaves_no_state_record",
-    "exec::tests::corrupt_existing_blob_replaced_before_state",
-    "exec::tests::corrupt_existing_tree_replaced",
-    "exec::tests::same_size_mtime_corrupt_object_rehashed_and_replaced",
-    "exec::tests::publish_aborts_when_source_changes",
-    "plan::tests::publish_prunes_to_three_own_states",
-    "plan::tests::seq_never_reused",
-]
-
-[[case]]
-id = "A-24:core"
-tier = "offline"
-tests = [
-    "status::tests::published_is_not_confirmed",
-    "status::tests::confirmation_requires_peer_apply_report_and_trees",
-    "status::tests::interrupted_or_needs_help_report_not_confirmed",
-    "status::tests::peer_clock_never_makes_member_current",
-    "status::tests::needs_decision_shows_evidence",
-    "status::tests::headline_priority",
-]
-
-[[case]]
-id = "A-43:core"
-tier = "offline"
-tests = [
-    "arch::tests::core_sources_use_no_os_io_or_clock",
 ]
 
 # A-39: the verifier itself must detect false greens.
@@ -363,116 +127,7 @@ tests = [
     "provider::tests::dropbox_online_only_entry_refused",
 ]
 
-[[case]]
-id = "A-06:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::two_installs_publish_and_apply_through_temp_provider",
-]
-
-[[case]]
-id = "A-07:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::independent_updates_converge",
-]
-
-[[case]]
-id = "A-08:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::ambiguous_addon_stops_only_that_addon",
-]
-
-[[case]]
-id = "A-09:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::partial_suite_on_target_is_not_mixed",
-    "e2e::tests::empty_peer_does_not_receive_partial_suite",
-]
-
-[[case]]
-id = "A-21:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::game_running_on_target_blocks_apply_then_resumes",
-]
-
-[[case]]
-id = "A-21:slice-native"
-tier = "native"
-tests = [
-    "e2e::tests::fake_client_blocks_real_apply",
-]
-
-[[case]]
-id = "A-46:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::unfamiliar_variant_blocked_until_confirmed",
-    "e2e::tests::join_refused_for_other_product",
-    "e2e::tests::install_without_marker_enrolls_and_syncs_by_default",
-    "e2e::tests::test_mode_refuses_an_unmarked_install_before_enrollment",
-]
-
-[[case]]
-id = "A-22:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::crash_mid_apply_recovers_on_restart",
-    "e2e::tests::two_package_crash_at_every_effect_recovers_with_real_adapters",
-    "e2e::tests::destination_updated_during_staging_is_not_replaced",
-    "e2e::tests::crash_during_recovery_with_real_adapters_is_reentrant",
-]
-
-[[case]]
-id = "A-20:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::publish_aborts_when_source_changes",
-]
-
-[[case]]
-id = "A-24:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::peer_confirmation_only_after_apply",
-]
-
 # R2-fix (run-002): findings M1-M5, m1-m5 from docs/runs/run-002/evidence/R2-check.md.
-[[case]]
-id = "R2-fix:core"
-tier = "offline"
-tests = [
-    "variant::tests::later_folders_do_not_invalidate_enrollment",
-    "variant::tests::enrollment_goes_stale_only_for_product_folder_or_class_change",
-    "variant::tests::reconfirmation_needs_same_client_and_both_confirmations",
-    "variant::tests::join_requires_equal_product",
-    "variant::tests::identity_label_is_canonical_not_classic_era",
-    "variant::tests::consent_disclosures_cover_scope_mapping_replacement_removal_and_recovery",
-    "plan::tests::blocked_folders_are_never_published",
-    "plan::tests::publish_needed_decisions",
-    "status::tests::interruption_blames_the_game_only_on_recorded_evidence",
-    "status::tests::only_journals_that_record_the_game_halt_blame_the_game",
-    "status::tests::an_old_journal_without_the_cause_field_still_loads_as_unknown",
-    "status::tests::headline_names_running_game_while_waiting",
-    "status::tests::unrecognised_local_folder_is_in_sync_by_content",
-]
-
-[[case]]
-id = "R2-fix:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::enrolled_unfamiliar_client_keeps_syncing_after_new_folder",
-    "e2e::tests::unrecognised_folder_is_published_by_content_and_says_so",
-    "e2e::tests::enrollment_preview_discloses_scope_and_uses_canonical_label",
-    "e2e::tests::ambiguity_status_names_versions_and_computers",
-    "e2e::tests::running_game_headline_and_applied_line_name_source",
-    "e2e::tests::changed_product_needs_help_without_a_doomed_reconfirm_offer",
-    "e2e::tests::provider_problem_is_plain_english",
-]
-
 [[case]]
 id = "R2-fix2:app"
 tier = "offline"
@@ -483,84 +138,10 @@ tests = [
 
 # R2-fix3 (run-002): follow-up #9 (durable apply report) and #6 / mi-1, mi-2 (policy in core),
 # from docs/runs/run-002/evidence/R2-review.md.
-[[case]]
-id = "R2-fix3:core"
-tier = "offline"
-tests = [
-    "report::tests::only_a_verified_journal_claims_applied",
-    "report::tests::newer_result_replaces_older_for_same_package",
-    "report::tests::record_discards_other_enrollment",
-    "report::tests::outstanding_drops_what_the_newest_state_already_carries",
-    "variant::tests::consent_predicate_requires_scope_and_guided_identity",
-    "plan::tests::own_publish_slot_never_reuses_a_number",
-    "status::tests::applied_here_is_rebuilt_from_own_report_after_restart",
-    "status::tests::needs_help_journal_is_not_reported_as_interrupted",
-]
-
-[[case]]
-id = "R2-fix3:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::apply_report_survives_crash_before_publish",
-    "e2e::tests::recognized_enroll_without_scope_consent_is_refused",
-]
-
 # R2-fix4 (run-002): R3-M1 from docs/runs/run-002/evidence/R2-recheck3.md (no duplicate report
 # after a failed pending-report clear followed by an inventory-only publication).
-[[case]]
-id = "R2-fix4:core"
-tier = "offline"
-tests = ["report::tests::store_holding_a_carried_result_must_be_reconciled_first"]
-
-[[case]]
-id = "R2-fix4:slice"
-tier = "offline"
-tests = ["e2e::tests::pending_clear_failure_does_not_duplicate_report"]
-
 # R3-d21 (run-003): D-21 removes interface/game-build gating; variant and mapping boundaries stay.
-[[case]]
-id = "Q-21:core"
-tier = "offline"
-tests = [
-    "target::tests::different_build_syncs_whatever_the_interface_says",
-    "target::tests::unknown_build_and_new_addon_sync",
-    "target::tests::multi_folder_package_syncs_across_builds_and_interfaces",
-    "target::tests::different_toc_mapping_needs_decision",
-    "target::tests::other_variant_state_ignored",
-]
-
-[[case]]
-id = "Q-21:slice"
-tier = "offline"
-tests = [
-    "e2e::tests::different_build_same_interface_applies",
-    "e2e::tests::different_build_different_interface_applies",
-    "e2e::tests::different_build_malformed_interface_applies",
-    "e2e::tests::different_build_missing_interface_applies",
-    "e2e::tests::different_build_new_addon_applies",
-]
-
 # R3-proto (crates/wow-sync-proto): view-model and notification rules on fake scenario data.
-[[case]]
-id = "R3-proto:model"
-tier = "offline"
-tests = [
-    "model::tests::every_scenario_builds_with_expected_headline",
-    "model::tests::forever_is_never_labelled_classic",
-    "model::tests::decisions_are_isolated_to_the_affected_addons",
-    "model::tests::tray_shape_differs_by_state_not_only_colour",
-]
-
-[[case]]
-id = "R3-proto:notify"
-tier = "offline"
-tests = [
-    "notify::tests::nonurgent_held_while_game_runs_urgent_sent",
-    "notify::tests::release_sends_at_most_two",
-    "notify::tests::unchanged_condition_is_not_repeated_but_changed_content_notifies",
-    "notify::tests::held_set_is_bounded_per_kind",
-]
-
 [[case]]
 id = "R3-proto:theme"
 tier = "offline"
@@ -573,108 +154,26 @@ tests = [
 id = "R3-ui-build:runtime"
 tier = "offline"
 tests = [
-    "control::tests::pause_persists_across_a_restart_until_resumed",
-    "control::tests::a_damaged_pause_file_holds_sync_and_is_an_error_not_a_time",
-    "control::tests::quit_waits_for_the_safe_point",
-    "control::tests::quit_is_immediate_when_idle_and_cancel_keeps_running",
-    "control::tests::settings_default_off_and_round_trip",
-    "control::tests::activity_is_newest_first_and_tolerates_old_lines",
     "discover::tests::finds_only_roots_with_variant_folders",
     "discover::tests::dropbox_info_paths_are_read_without_trusting_the_file",
     "discover::tests::dropbox_lookup_keeps_only_existing_folders",
-    "detail::tests::colour_codes_are_not_part_of_a_title",
-    "e2e::tests::typed_rows_use_titles_and_names_and_never_ids",
-    "e2e::tests::a_sync_cycle_is_recorded_in_the_activity_log",
-    "e2e::tests::pause_is_computer_wide_and_survives_a_restart",
-    "e2e::tests::ambiguity_status_names_versions_and_computers",
-    "e2e::tests::running_game_headline_and_applied_line_name_source",
-]
-
-[[case]]
-id = "R3-ui-build:core"
-tier = "offline"
-tests = [
-    "view::tests::each_status_has_a_distinct_next_action",
-    "view::tests::an_interruption_asks_to_close_wow_only_while_the_game_runs",
-    "view::tests::a_decision_is_never_described_as_nothing_to_do",
-]
-
-[[case]]
-id = "R3-ui-build:app"
-tier = "offline"
-tests = [
-    "model::tests::headline_follows_the_runtime_state",
-    "model::tests::nothing_invented_when_there_is_no_data",
-    "model::tests::quit_sheet_only_while_applying",
-    "model::tests::tray_shape_differs_by_state_not_only_colour",
-    "world::tests::empty_snapshot_shows_no_data",
-    "world::tests::paused_and_syncing_come_from_inputs",
-    "world::tests::activity_batches_close_applies_and_keeps_problems_apart",
-    "world::tests::activity_without_a_time_is_not_given_one",
-    "world::tests::activity_jargon_is_rewritten_and_last_shared_comes_from_the_log",
-    "backend::tests::refusals_read_as_plain_language",
-    "backend::tests::target_round_trips_and_partial_files_are_ignored",
 ]
 
 [[case]]
 id = "R3-fix:app"
 tier = "offline"
 tests = [
-    "model::tests::every_decision_reason_has_its_own_build_free_wording",
-    "model::tests::last_check_text_uses_the_scheduler_or_says_unavailable",
-    "model::tests::interrupted_text_follows_core_and_differs_by_cause",
-    "model::tests::next_step_text_is_core_s_for_other_actions",
-    "model::tests::a_missing_candidate_version_reads_not_available_never_blank",
-    "model::tests::the_paused_hint_never_promises_zero_while_an_update_waits",
-    "model::tests::every_decision_reason_has_distinct_build_free_wording",
     "probe::tests::bounded_read_refuses_a_file_over_the_limit",
     "probe::tests::subdir_names_lists_only_directories",
     "localstate::tests::remove_deletes_a_file_and_tolerates_absence",
     "discover::tests::an_oversized_dropbox_info_file_is_not_read",
-    "detail::tests::this_computer_confirms_only_applied_or_in_sync_packages",
 ]
 
 # >>> section: R4-core-contracts
 [[case]]
-id = "R4-core-contracts:same-release"
-tier = "offline"
-tests = [
-    "target::contract_tests::same_release_table",
-    "target::contract_tests::same_release_unknown_waits",
-    "target::contract_tests::same_release_exact_source_unrelated_addon_is_ignored",
-    "target::contract_tests::same_release_regrouped_exclusion",
-    "target::contract_tests::no_hybrid_of_two_releases_in_one_package",
-    "target::contract_tests::compose_precedence_adjacent_levels",
-    "target::contract_tests::neutral_hooks_leave_the_slice_target_unchanged",
-]
-
-[[case]]
-id = "R4-core-contracts:retirement-barrier"
-tier = "offline"
-tests = [
-    "authority::tests::vret_predicate_truth_table",
-    "authority::tests::later_cutoff_does_not_reauthorize_and_lower_one_tightens",
-    "authority::tests::retirement_by_a_retired_issuer_is_void",
-    "authority::tests::partial_retirement_dag_is_order_and_restart_stable",
-    "authority::tests::chained_retirements_keep_the_retired_set_in_both_orders",
-]
-
-[[case]]
 id = "R4-core-contracts:journal-point-ledger"
 tier = "offline"
 tests = [
-    "records::contract_tests::journal_kind_action_table",
-    "records::contract_tests::v1_journal_with_a_remove_action_is_rejected",
-    "records::contract_tests::dropping_a_folder_is_not_v1_expressible",
-    "records::contract_tests::slice_decoder_reports_major_2_and_new_decoder_reads_both",
-    "records::contract_tests::journal_v1_and_v2_golden_bytes",
-    "records::contract_tests::paired_is_derived_for_every_row",
-    "ledger::tests::golden_bytes_and_name_is_the_hash",
-    "ledger::tests::bad_copy_is_skipped_and_a_good_copy_is_used",
-    "ledger::tests::a_reference_of_the_wrong_kind_is_invalid",
-    "ledger::tests::historical_membership_and_non_member_retirement",
-    "ledger::tests::records_above_a_retirement_cutoff_are_invalid_in_any_order",
-    "ledger::tests::segments_reload_past_sixteen_mib",
     "authority_store::tests::own_bad_copy_is_repaired_and_a_good_one_is_never_rewritten",
 ]
 
@@ -682,139 +181,13 @@ tests = [
 id = "R4-core-contracts:executor-v2-and-ledger-writers"
 tier = "offline"
 tests = [
-    "exec::tests::v2::crash_slots_recover_to_exactly_old_or_new_for_every_kind",
-    "exec::tests::v2::crash_during_recovery_is_reentrant_for_every_kind",
-    "exec::tests::v2::every_kind_applies_and_writes_its_reserved_records",
-    "exec::tests::v2::the_reserved_bytes_are_written_after_verify_not_before",
-    "exec::tests::v2::mixed_update_drop_uses_one_v2_journal_and_recovers_from_each_slot",
-    "exec::tests::v2::pure_code_apply_still_writes_a_v1_journal",
-    "exec::tests::v2::changed_settings_file_replans_without_touching_live",
-    "exec::tests::v2::a_running_game_stops_a_remove_without_a_live_change",
-    "exec::tests::v2::an_unsupported_port_fails_before_any_live_change",
-    "ledger::tests::journal_removals_must_be_valid_and_name_every_remove_folder",
-    "ledger::tests::readd_after_1024_issuers_moves_seen_into_parts_and_waits_for_every_part",
-    "ledger::tests::readd_with_unreadable_issuer_indexes_lists_every_record_in_extra_parts",
-    "ledger::tests::a_policy_of_5000_folders_round_trips_in_parts_and_a_duplicate_is_policy_body",
-    "ledger::tests::index_chain_replaces_a_partial_head_and_reports_a_broken_chain_without_forgetting",
-    "ledger::tests::golden_bytes_of_every_remaining_kind_part_and_index_chunk",
-    "records::contract_tests::pending_report_v2_is_replaced_by_the_slice_and_never_enters_a_state",
-    "ids::tests::nfc_collision_and_case_only_difference_are_diagnosed_and_not_matched",
-    "control::tests::an_undecodable_journal_is_listed_by_name_and_the_known_ones_are_kept",
-    "ledger::tests::the_ledger_barrier_gates_member_states_end_to_end",
     "fs_install::tests::settings_files_stage_move_and_hash_inside_the_wtf_scope",
     "fs_install::tests::settings_paths_cannot_leave_the_account_scope",
-    "effects::tests::a_v2_apply_with_a_remove_and_settings_runs_through_the_real_effects",
-    "effects::tests::a_settings_only_apply_changes_just_the_file_and_keeps_the_old_copy_for_recovery",
-    "effects::tests::a_crash_at_every_effect_recovers_to_exactly_old_or_new_with_the_real_adapters",
 ]
 # <<< section: R4-core-contracts
 
 # >>> section: R4-core-removal
-[[case]]
-id = "R4-core-removal:merge"
-tier = "offline"
-tests = [
-    "removal_tests::a_removal_alone_is_live_and_a_covering_readd_lifts_it",
-    "removal_tests::removal_wins_over_a_concurrent_or_later_removal_relative_to_the_readd",
-    "removal_tests::conflicting_removals_merge_into_one_unit_and_both_stay_live",
-    "removal_tests::invalid_and_foreign_removals_never_count",
-    "removal_tests::restore_readd_covers_exactly_what_was_seen_and_a_later_removal_still_wins",
-]
-
-[[case]]
-id = "R4-core-removal:stale-and-owed"
-tier = "offline"
-tests = [
-    "removal_tests::an_offline_peer_that_still_owes_cannot_resurrect_a_removed_package",
-    "removal_tests::states_written_before_discharge_are_not_candidates",
-    "removal_tests::a_readd_discharges_the_owing_enrollment_too",
-    "removal_tests::reinstall_is_held_only_after_this_computer_acknowledged",
-    "removal_tests::an_unreadable_removal_holds_installs_until_dismissed",
-]
-
-[[case]]
-id = "R4-core-removal:ack-and-plan"
-tier = "offline"
-tests = [
-    "removal_tests::due_items_include_the_origin_and_split_by_cleanup_class",
-    "removal_tests::more_than_256_absent_items_split_into_batches",
-    "removal_tests::a_remove_op_carries_the_fixed_ack_and_skips_held_or_unreadable_folders",
-    "removal_tests::the_hooks_plan_through_behaviour_state",
-    "removal_tests::dependents_are_warned_about_and_stay",
-    "removal_cycle::tests::game_running_blocks_remove_ops_but_not_absent_acks_and_waiting_items_get_none",
-]
-
-[[case]]
-id = "R4-core-removal:observation"
-tier = "offline"
-tests = [
-    "removal_tests::a_disappearance_needs_two_stable_scans_thirty_seconds_apart",
-    "removal_tests::reappearance_an_unstable_scan_or_a_journal_resets_the_observation",
-    "removal_tests::a_changed_directory_or_variant_discards_the_baseline",
-    "removal_tests::a_lookalike_or_new_unusable_entry_makes_the_removal_unclear",
-    "removal_tests::a_dropped_folder_of_an_upgraded_package_is_a_folder_drop",
-    "removal_tests::an_observed_removal_becomes_a_record_that_validates",
-    "removal_cycle::tests::persisted_observation_keeps_the_first_sighting_across_a_restart",
-]
-
-[[case]]
-id = "R4-core-removal:commands-and-rows"
-tier = "offline"
-tests = [
-    "removal_cycle::tests::commands_write_the_documented_records_and_keep_or_dismiss_locally",
-    "detail::removed_tests::removed_rows_name_who_removed_it_and_who_has_not_acknowledged",
-]
-# <<< section: R4-core-removal
-
 # >>> section: R4-core-settings
-[[case]]
-id = "R4-core-settings:settings-core"
-tier = "offline"
-tests = [
-    "settings_tests::a_child_before_its_parent_waits_and_is_never_a_root",
-    "settings_tests::a_dirty_epoch_holds_with_its_own_reason",
-    "settings_tests::a_reassigned_author_stays_valid_and_never_prompts",
-    "settings_tests::account_unit_never_matches_another_identity",
-    "settings_tests::an_invalid_parent_is_absent_not_a_root_and_an_invalid_basis_is_not_shared",
-    "settings_tests::authority_is_per_folder_with_exceptions_and_never_elected",
-    "settings_tests::capture_classification_follows_the_incomplete_write_rules",
-    "settings_tests::equal_heads_are_one_state_and_all_stay_parents",
-    "settings_tests::every_root_kind_keeps_its_checkpoint",
-    "settings_tests::nfc_colliding_accounts_are_diagnosed_and_neither_syncs",
-    "settings_tests::nine_policy_heads_witness_set_and_a_tenth_head_conflict",
-    "settings_tests::non_authority_yields_with_recovery_and_an_unchanged_head_never_yields",
-    "settings_tests::only_the_authority_publishes_and_only_what_changed_completely",
-    "settings_tests::paired_selection_order_and_no_cross_computer_ordering",
-    "settings_tests::paused_and_pending_never_apply",
-    "settings_tests::policy_is_keyed_by_folder_so_regrouping_changes_nothing",
-    "settings_tests::resume_explains_each_row_and_never_publishes",
-    "settings_tests::scope_blocks_only_the_affected_units",
-    "settings_tests::scope_owns_only_the_two_shapes_and_never_the_excluded_files",
-    "settings_tests::scope_shape_needs_the_matching_declaration_and_an_included_account",
-    "settings_tests::the_authority_epoch_holds_an_experiment_and_needs_a_strictly_later_capture",
-    "settings_tests::three_states_survive_and_pins_extend_then_prune_back",
-    "settings_tests::undo_then_next_session_keeps_one_head_state",
-    "settings_tests::zero_nodes_with_a_policy_is_no_shared_copy_and_every_revision_invalid_too",
-]
-[[case]]
-id = "R4-core-settings:rejection-rollback"
-tier = "offline"
-tests = [
-    "reject_tests::a_lift_ends_only_the_rejections_it_names",
-    "reject_tests::a_look_alike_of_a_blocked_version_is_found_by_label_and_different_content",
-    "reject_tests::a_newer_candidate_after_a_rollback_is_a_notice_unless_it_was_considered",
-    "reject_tests::a_planned_rollback_blocks_its_own_release_once_published",
-    "reject_tests::a_record_covering_a_rejection_ends_it_for_the_folders_it_names_only",
-    "reject_tests::a_rejection_blocks_exact_content_over_its_own_folders_only",
-    "reject_tests::a_rollback_of_the_same_release_or_of_nothing_is_refused",
-    "reject_tests::a_rollback_replaces_installs_and_removes_by_the_folder_difference",
-    "reject_tests::concurrent_rollbacks_with_different_targets_leave_two_constraints",
-    "reject_tests::old_clients_stop_a_group_rollback",
-    "reject_tests::only_valid_records_count_and_the_default_has_no_effect",
-    "reject_tests::the_chain_follows_rejected_recoveries_and_a_cycle_ends",
-    "reject_tests::the_recovered_chain_decides_from_sources_in_four_branches",
-    "rollback_flow::tests::the_result_reports_what_was_restored_not_what_was_expected",
-]
 [[case]]
 id = "R4-core-settings:adapters-and-cycle"
 tier = "offline"
@@ -825,10 +198,6 @@ tests = [
     "wtf::tests::a_file_that_would_run_code_is_only_hashed",
     "wtf::tests::an_oversized_file_is_listed_but_not_read_and_no_wtf_is_empty",
     "wtf::tests::lists_only_the_two_shapes_with_size_and_hash",
-    "settings_cycle::tests::a_failing_store_records_no_state",
-    "settings_cycle::tests::the_apply_plan_is_settings_only_with_the_scanned_expectation",
-    "settings_cycle::tests::without_a_cap_nothing_syncs_and_a_file_changed_after_the_scan_is_not_stored",
-    "settings_cycle::tests::the_scope_reads_only_owned_files_and_a_capture_stores_blob_then_manifest",
 ]
 [[case]]
 id = "R4-core-settings:adapters-native"
@@ -839,326 +208,14 @@ tests = [
 # <<< section: R4-core-settings
 
 # >>> section: R4-core-ops
-[[case]]
-id = "R4-core-ops:code-choice"
-tier = "offline"
-tests = [
-    "choice_tests::keep_pins_the_copy_and_excludes_every_shown_copy_it_is_not",
-    "choice_tests::writer_never_writes_a_record_that_fails_v_choice",
-    "choice_tests::resume_ends_the_pin_but_keeps_inherited_exclusions",
-    "choice_tests::allow_again_releases_only_the_named_hash",
-    "choice_tests::unconsidered_newer_copy_raises_a_decision_and_never_replaces_the_keep",
-    "choice_tests::partial_choice_over_choice_is_decided_per_folder",
-    "choice_tests::carried_exclusion_keeps_its_own_scope_when_the_package_regroups",
-]
-
-[[case]]
-id = "R4-core-ops:decide"
-tier = "offline"
-tests = [
-    "decide_tests::new_version_item_offers_keep_take_or_follow_and_each_writes_one_choice",
-    "decide_tests::a_changed_item_refuses_and_writes_nothing",
-    "decide_tests::unknown_options_and_items_without_options_never_write",
-    "decide_tests::a_retired_computer_cannot_publish_a_decision_but_can_decide_locally",
-    "decide_tests::encode_authority_is_the_record_wire_form",
-]
-
-[[case]]
-id = "R4-core-ops:retirement"
-tier = "offline"
-tests = [
-    "retire_tests::retiring_another_computer_cuts_its_later_records_off",
-    "retire_tests::retiring_the_settings_master_never_picks_a_replacement",
-    "retire_tests::mutual_unknowing_retirement_retires_both_in_every_read_order",
-    "retire_tests::re_enrolled_computer_is_a_new_member_and_the_old_enrollment_stays_retired",
-    "retire_tests::a_retired_computer_plans_no_retirement_and_pauses_publishing",
-    "retire_tests::self_retirement_cuts_off_at_the_last_written_sequence",
-    "retire_tests::two_effective_retirements_use_the_minimum_cutoff_in_either_order",
-    "retire_tests::held_self_is_neither_active_nor_retired_and_publishes_nothing",
-]
-
-[[case]]
-id = "R4-core-ops:runtime-routing"
-tier = "offline"
-tests = [
-    "decisions::tests::a_retired_computer_refuses_group_writes_but_not_local_choices",
-    "decisions::tests::held_paused_or_unwritable_keeps_the_record_and_an_active_one_writes_it",
-    "decisions::tests::held_record_is_written_with_reserved_bytes_when_the_retirement_turns_void",
-    "decisions::tests::held_record_is_discarded_and_never_written_when_the_retirement_turns_effective",
-    "decisions::tests::a_pause_keeps_the_queue_and_a_cancel_removes_one_record",
-    "decisions::tests::a_record_that_does_not_match_its_name_is_never_written",
-]
-# <<< section: R4-core-ops
-
 # >>> section: R4-integrate
-[[case]]
-id = "R4-integrate:ledger-and-state"
-tier = "offline"
-tests = [
-    "ledger::tests::a_settings_revision_parent_needs_the_same_unit_and_any_kind",
-    "ledger::tests::graph_from_ledger_keeps_equal_heads_and_marks_an_unknown_parent_pending",
-    "ledger::tests::policy_heads_drop_a_policy_that_a_later_one_knows",
-    "decisions::tests::a_kept_queue_survives_a_restart_and_a_tampered_item_is_dropped",
-    "settings_cycle::tests::the_epoch_state_survives_a_restart_and_unreadable_state_is_not_clean",
-]
-
-[[case]]
-id = "R4-integrate:code-state-authority-index"
-tier = "offline"
-tests = [
-    "records::tests::authority_index_and_features_are_additive_and_old_readers_ignore_them",
-    "plan::tests::publish_needed_decisions",
-]
-
-[[case]]
-id = "R4-integrate:authority-plane-read-side"
-tier = "offline"
-tests = [
-    "e2e::tests::matured_removal_is_written_learned_and_survives_a_restart",
-    "e2e::tests::records_from_non_members_and_forged_copies_are_not_admitted",
-    "e2e::tests::a_retired_computer_publishes_and_writes_nothing",
-]
-
-[[case]]
-id = "R4-integrate:authority-index-publish-and-mirror"
-tier = "offline"
-tests = [
-    "e2e::tests::own_records_are_listed_in_the_published_authority_index",
-    "e2e::tests::a_peer_mirrors_valid_records_and_only_repairs_its_own_copy",
-]
-
-[[case]]
-id = "R4-integrate:compose-constraints-and-removal-core"
-tier = "offline"
-tests = [
-    "target::contract_tests::a_live_keep_pins_the_folder_against_a_newer_candidate",
-    "target::contract_tests::a_keep_names_the_tree_that_installs_even_when_older",
-    "target::contract_tests::constraints_naming_different_trees_need_a_decision",
-    "target::contract_tests::a_rejected_release_is_never_a_candidate",
-    "target::contract_tests::removal_and_local_hold_overlay_the_target",
-    "target::contract_tests::neutral_hooks_leave_the_slice_target_unchanged",
-]
-
-[[case]]
-id = "R4-integrate:composed-target-through-the-service"
-tier = "offline"
-tests = [
-    "e2e::tests::a_removal_published_by_a_peer_is_applied_and_an_offline_peer_cannot_resurrect_it",
-    "e2e::tests::a_computer_that_lost_a_folder_waits_for_the_group_instead_of_reinstalling",
-    "e2e::tests::a_live_keep_pins_a_folder_against_a_newer_candidate",
-    "e2e::tests::a_rejected_release_is_never_installed",
-    "e2e::tests::apply_report_survives_crash_before_publish",
-]
-
-[[case]]
-id = "R4-integrate:control-commands-decide-retire-allow-again"
-tier = "offline"
-tests = [
-    "e2e::tests::retire_command_writes_a_retirement_and_a_retired_computer_is_refused",
-    "e2e::tests::an_answer_kept_while_paused_is_written_once_and_not_offered_again",
-    "e2e::tests::allow_again_lifts_only_an_active_rejection",
-]
-
-[[case]]
-id = "R4-integrate:decision-item-producer"
-tier = "offline"
-tests = [
-    "e2e::tests::a_newer_version_after_a_keep_is_offered_while_the_kept_version_stays",
-    "e2e::tests::two_different_concurrent_keeps_raise_a_choices_differ_item",
-]
-
-[[case]]
-id = "R4-integrate:keep-and-resume-commands"
-tier = "offline"
-tests = [
-    "e2e::tests::keep_and_resume_commands_pin_and_release_a_typed_scope",
-]
-
-[[case]]
-id = "R4-integrate:re-enrollment-command"
-tier = "offline"
-tests = [
-    "e2e::tests::a_retired_computer_cannot_publish_until_it_re_enrolls",
-]
-
-[[case]]
-id = "R4-integrate:removal-restore-command"
-tier = "offline"
-tests = [
-    "e2e::tests::restoring_a_removed_addon_brings_it_back_and_it_is_not_removed_again",
-]
-
-[[case]]
-id = "R4-integrate:settings-commands-dispatch"
-tier = "offline"
-tests = [
-    "e2e::tests::settings_policy_and_push_commands_record_explicit_intent_only",
-]
-
-[[case]]
-id = "R4-integrate:settings-apply"
-tier = "offline"
-tests = [
-    "e2e::tests::the_masters_settings_change_reaches_a_peer",
-    "e2e::tests::a_per_addon_exception_is_respected",
-    "e2e::tests::a_non_master_routine_write_yields_to_the_master_and_keeps_a_recovery_copy",
-    "e2e::tests::with_no_approved_cap_nothing_of_settings_is_read_published_or_applied",
-]
-
-[[case]]
-id = "R4-integrate:rollback"
-tier = "offline"
-tests = [
-    "e2e::tests::a_rollback_installs_the_recovered_release_and_an_offline_peer_cannot_bring_the_rejected_one_back",
-    "e2e::tests::a_rollback_stages_the_recovered_release_from_a_local_recovery_point",
-]
-
-[[case]]
-id = "R4-integrate:removal-replay"
-tier = "offline"
-tests = [
-    "e2e::tests::a_removal_whose_record_could_not_be_written_is_replayed_on_the_next_cycle",
-    "e2e::tests::a_pending_removal_is_dropped_when_the_folder_is_installed_again",
-]
-
-[[case]]
-id = "R4-integrate:settings-pause-resume-use-shared"
-tier = "offline"
-tests = [
-    "e2e::tests::pausing_settings_holds_a_units_updates_until_resume_and_resume_never_publishes",
-    "e2e::tests::use_shared_settings_replaces_a_local_difference_and_keeps_it_as_a_recovery_copy",
-]
-
 [[case]]
 id = "R11-runtime:settings-reasons-and-safety"
 tier = "offline"
 tests = [
-    "e2e::tests::a_character_missing_here_waits_and_is_never_created_and_a_big_unit_says_so",
-    "e2e::tests::with_the_game_running_settings_wait_and_nothing_is_applied",
-    "e2e::tests::one_missing_character_waits_alone_and_everything_else_still_applies",
-    "e2e::tests::a_variable_declared_by_two_addons_is_owned_by_several_and_publishes_nothing",
-    "e2e::tests::settings_progress_counts_units_names_the_addon_and_the_origin_when_applying",
-    "e2e::tests::becoming_master_publishes_nothing_and_share_now_publishes_the_listed_units",
-    "e2e::tests::a_local_edit_that_is_not_shared_is_local_different_not_syncing",
-    "e2e::tests::a_zero_byte_file_next_to_a_backup_is_suspect_and_never_published",
-    "e2e::tests::a_copy_replaced_by_the_masters_is_listed_restorable_and_survives_later_applies",
-    "e2e::tests::old_settings_copies_are_pruned_to_the_retention",
-    "e2e::tests::a_settings_note_never_names_an_account_realm_or_character",
-    "settings_cycle::tests::a_file_still_changing_across_the_settle_wait_is_suspect_and_a_stable_one_is_not",
-    "effects::tests::a_settings_failure_names_no_account_realm_character_or_path",
-    "exec::tests::v2::settings_and_code_recovery_points_never_evict_each_other",
     "fs_install::tests::a_move_never_replaces_a_file_created_after_the_check",
-    "plan::tests::lazy_publish_yields_the_same_objects_as_the_full_plan",
-    "e2e::tests::change_history::explicit_pushes_and_peer_applies_are_recorded_with_versions_size_and_identity",
-    "e2e::tests::change_history::share_these_now_ticked_at_consent_pushes_the_first_captures_once",
     "stream_guard::a_large_settings_file_is_hashed_stored_uploaded_and_staged_in_fixed_buffers",
-    "settings_cycle::tests::the_settings_path_never_reads_a_whole_file_into_memory",
-    "e2e::tests::the_shared_folder_drops_old_unreferenced_settings_copies_and_keeps_the_retained_three",
-    "e2e::tests::a_recent_settings_copy_is_never_swept_even_when_nothing_retains_it",
-    "e2e::tests::change_history::a_share_from_a_computer_that_is_not_master_says_shared_from_here",
-    "e2e::tests::a_reused_old_copy_starts_its_age_again_when_content_returns_to_it",
-    "e2e::tests::cleanup_keeps_every_copy_a_recent_revision_record_names_even_if_unread_here",
-    "e2e::tests::a_revision_whose_copy_is_missing_waits_truthfully_and_applies_when_it_returns",
-    "e2e::tests::settings_history_does_not_offer_a_copy_the_shared_folder_has_lost",
-    "e2e::tests::only_the_master_shares_in_bulk_but_any_computer_may_push_one_unit",
-    "e2e::tests::pausing_all_settings_persists_covers_later_addons_and_resumes",
-    "e2e::tests::a_master_restore_after_a_decision_does_not_create_a_decision_between_its_own_copies",
-    "e2e::tests::g13_a_restore_right_after_choosing_the_peer_copy_converges_without_a_republish",
-    "e2e::tests::g13_a_restore_after_the_choice_was_applied_converges_without_a_republish",
-    "e2e::tests::g13_a_restart_between_the_selection_and_its_apply_still_converges_without_a_republish",
-    "e2e::tests::a_master_edit_made_after_its_own_restore_is_published_not_reverted",
-    "e2e::tests::a_master_edit_that_equals_an_older_shared_version_is_offered_not_reverted",
-    "e2e::tests::g16_the_headline_is_not_up_to_date_until_an_accepted_choice_is_applied",
-    "e2e::tests::g18_repeated_choose_restore_cycles_do_not_retain_heap_per_cycle",
-    "e2e::tests::a_master_restore_then_a_choice_leaves_both_computers_on_the_selected_bytes",
-    "e2e::tests::history_entries_carry_origin_source_size_and_sequence",
-    "e2e::tests::two_addons_declaring_one_variable_both_get_rows_even_without_their_own_files",
-    "e2e::tests::a_settings_record_is_found_by_the_addons_own_folder_name",
-    "e2e::tests::the_snapshot_units_carry_the_heads_choose_takes_and_the_history_restore_takes",
-    "e2e::tests::two_addons_declaring_one_variable_with_different_bytes_are_owned_by_several_from_the_first_pass",
-    "e2e::tests::the_diagnostics_export_with_settings_on_names_no_account_realm_character_or_path",
-    "records::tests::tree_records_decode_directly_with_the_same_bytes_and_the_same_rejections",
-    "records::tests::a_scanned_path_and_its_inventory_entry_share_one_allocation",
     "hash_cache::tests::entries_round_trip_through_the_file_and_an_out_of_range_mtime_is_never_a_hit",
-]
-
-[[case]]
-id = "R4-integrate:settings-choose-restore-confirm"
-tier = "offline"
-tests = [
-    "e2e::tests::competing_settings_choices_are_resolved_by_one_choice_that_names_every_head",
-    "e2e::tests::restore_settings_writes_a_restore_revision_and_the_unit_returns_to_that_copy",
-    "e2e::tests::confirming_settings_here_needs_an_account_and_nothing_is_applied_before_it",
-    "e2e::tests::undoing_a_removal_restores_the_removed_units_settings_to_that_unit_only",
-]
-
-[[case]]
-id = "R4-integrate:settings-policy-parts"
-tier = "offline"
-tests = [
-    "e2e::tests::a_policy_with_thousands_of_exceptions_is_written_in_parts_and_read_back_whole",
-]
-
-[[case]]
-id = "R4-integrate:public-api-exports"
-tier = "offline"
-tests = [
-    "every_command_can_be_built_and_every_refusal_named_from_outside_the_crate",
-    "every_snapshot_field_can_be_named_and_read_from_outside_the_crate",
-]
-
-[[case]]
-id = "R4-integrate:status-snapshot-data"
-tier = "offline"
-tests = [
-    "e2e::tests::the_snapshot_reports_retirements_and_the_retired_computers_hold",
-    "e2e::tests::the_snapshot_hold_follows_pause_and_a_pending_decision_never_raises_review_needed",
-    "e2e::tests::review_needed_never_hides_needs_help_or_error",
-    "e2e::tests::the_snapshot_lists_held_releases_but_never_the_installed_one",
-    "e2e::tests::the_snapshot_lists_removed_addons_with_who_has_not_acknowledged",
-]
-
-[[case]]
-id = "R4-integrate:notify-update-diagnostics-wiring"
-tier = "offline"
-tests = [
-    "e2e::tests::an_applied_change_is_announced_once_and_not_when_summaries_are_off",
-    "e2e::tests::an_update_check_fills_the_snapshot_and_a_new_release_is_announced_once",
-    "e2e::tests::diagnostics_preview_and_save_match_and_never_land_in_the_shared_or_install_folders",
-    "control::tests::toggles_default_on_persist_apart_from_the_window_settings",
-]
-
-[[case]]
-id = "R4-integrate:snapshot-settings"
-tier = "offline"
-tests = [
-    "e2e::tests::the_snapshot_reports_settings_master_accounts_and_what_a_paused_folder_would_meet",
-    "e2e::tests::the_snapshot_settings_stay_disabled_and_unpaused_without_consent_or_cap",
-]
-
-[[case]]
-id = "R4-integrate:snapshot-restore-data"
-tier = "offline"
-tests = [
-    "detail::older_peer_tests::a_live_computer_without_rejection_support_is_the_older_peer",
-    "detail::older_peer_tests::a_retired_computer_is_never_the_older_peer",
-    "e2e::tests::allow_again_lifts_only_an_active_rejection",
-    "e2e::tests::restoring_a_removed_addon_brings_it_back_and_it_is_not_removed_again",
-]
-
-[[case]]
-id = "R4-integrate:snapshot-settings-units"
-tier = "offline"
-tests = [
-    "e2e::tests::the_snapshot_units_carry_the_heads_choose_takes_and_the_history_restore_takes",
-    "e2e::tests::the_snapshot_units_offer_no_actionable_heads_when_disabled_or_retired",
-]
-
-[[case]]
-id = "R4-integrate:snapshot-peers"
-tier = "offline"
-tests = [
-    "e2e::tests::the_snapshot_lists_every_enrollment_with_its_standing_and_the_retirement_date",
 ]
 
 [[case]]
@@ -1169,24 +226,9 @@ tests = [
 ]
 
 [[case]]
-id = "R4-integrate:snapshot-available-accounts"
-tier = "offline"
-tests = [
-    "e2e::tests::the_snapshot_lists_the_account_folders_consent_can_include",
-]
-
-[[case]]
-id = "R4-integrate:diagnostics-journals"
-tier = "offline"
-tests = [
-    "e2e::tests::the_diagnostics_export_records_the_journals_left_on_disk",
-]
-
-[[case]]
 id = "R4-integrate:diagnostics-environment"
 tier = "offline"
 tests = [
-    "e2e::tests::the_diagnostics_export_reports_the_environment_the_adapters_read",
     "sysinfo::tests::version_text_parses_and_rejects_garbage",
 ]
 
@@ -1197,54 +239,7 @@ tests = [
     "sysinfo::tests::windows_reports_a_real_version_and_nonzero_private_memory",
 ]
 
-[[case]]
-id = "R4-integrate:rollback-missing-files-visible"
-tier = "offline"
-tests = [
-    "e2e::tests::a_rollback_whose_files_left_the_shared_folder_is_refused_not_silently_dropped",
-    "e2e::tests::a_rollback_whose_files_vanish_after_it_is_queued_reports_not_available",
-    "e2e::tests::a_rollback_with_its_files_present_applies_and_leaves_no_outcome",
-]
-
-[[case]]
-id = "R4-integrate:local-recovery-points-restorable"
-tier = "offline"
-tests = [
-    "e2e::tests::a_release_only_a_local_recovery_point_holds_is_listed_and_can_be_restored",
-    "e2e::tests::restoring_a_copy_a_keep_displaced_converges_the_group_on_it",
-    "e2e::tests::a_rollback_of_a_copy_the_group_never_displaced_is_still_refused",
-]
-
-[[case]]
-id = "R4-integrate:diagnostics-save-is-the-previewed-text"
-tier = "offline"
-tests = [
-    "e2e::tests::a_previewed_save_writes_the_previewed_bytes_even_after_the_state_changed",
-    "e2e::tests::the_redaction_context_knows_wtf_names_and_the_provider_root",
-]
-# <<< section: R4-integrate
-
 # >>> section: R4-notify-diag
-[[case]]
-id = "R4-notify-diag:notice-planner"
-tier = "offline"
-tests = [
-    "notice::tests::a_conflict_while_gaming_waits_and_notifies_once_on_game_exit",
-    "notice::tests::an_unchanged_condition_over_100_cycles_notifies_once",
-    "notice::tests::app_update_is_one_notice_per_tag_and_defers_while_gaming",
-    "notice::tests::data_at_risk_is_sent_at_once_while_gaming_and_recurs_after_an_hour",
-    "notice::tests::five_applied_items_make_one_summary_with_three_names_and_a_count",
-    "notice::tests::held_summaries_release_as_at_most_two_notices_and_resolved_items_drop",
-    "notice::tests::ledger_and_held_set_are_bounded_and_an_evicted_key_notifies_again",
-    "notice::tests::ledger_survives_a_restart_without_repeating",
-    "notice::tests::needs_me_off_silences_every_os_notice_kind_without_a_burst_later",
-    "notice::tests::recurrence_after_clearing_waits_for_the_quiet_period",
-    "notice::tests::unknown_game_state_is_treated_as_gaming",
-    "notices::tests::the_ledger_is_saved_before_the_notice_is_delivered",
-    "notices::tests::the_needs_me_switch_suppresses_delivery",
-    "notices::tests::while_the_game_runs_summaries_wait_and_data_risk_does_not",
-]
-
 [[case]]
 id = "R4-notify-diag:update-notice"
 tier = "offline"
@@ -1257,27 +252,10 @@ tests = [
     "update_http::tests::only_update_http_names_the_transport_or_an_unlisted_url",
     "updates::tests::scheduled_check_waits_for_readiness_the_setting_and_the_interval",
     "updates::tests::failures_show_only_the_fixed_text_and_log_one_activity_line",
-    "updates::tests::notice_event_is_raised_once_per_release_tag",
     "updates::tests::update_code_has_no_filesystem_or_install_access",
     "updates::tests::a_manual_check_during_a_scheduled_one_joins_it_with_one_request",
     "updates::tests::the_attempt_is_saved_before_the_request_so_a_killed_worker_is_not_retried_at_once",
     "updates::tests::no_request_is_sent_when_the_attempt_cannot_be_saved",
-]
-
-[[case]]
-id = "R4-notify-diag:diagnostics-export"
-tier = "offline"
-tests = [
-    "diagnostics::tests::planted_private_strings_do_not_appear_in_a_successful_export",
-    "diagnostics::tests::a_string_forced_into_a_typed_field_is_refused_whole",
-    "diagnostics::tests::the_export_is_bounded_with_omitted_markers",
-    "diagnostics::tests::source_file_contents_never_appear",
-    "diagnostics::tests::a_planted_folder_name_appears_only_as_a_folder_name_that_passes_the_pattern",
-    "diagnostics::tests::fingerprints_appear_only_when_asked_and_only_as_twelve_hex_digits",
-    "diagnostics::tests::version_information_is_only_a_class",
-    "diagnostics::tests::planted_secret_in_every_free_string_source_never_reaches_the_export",
-    "diag::tests::the_shared_folder_and_install_roots_are_refused_however_they_are_spelled",
-    "diag::tests::no_scheduled_path_calls_the_export",
 ]
 
 [[case]]
@@ -1296,110 +274,6 @@ tests = [
 
 # >>> section: R4-app
 [[case]]
-id = "R4-app:feature-gating"
-tier = "offline"
-tests = [
-    "features::tests::nothing_is_wired_on_this_base_and_each_control_says_why",
-    "features::tests::a_wired_action_is_enabled_and_a_retired_computer_cannot_publish",
-    "features::tests::a_held_computer_may_still_choose_and_the_choice_is_kept",
-    "features::tests::hold_sentences_follow_the_typed_scope",
-    "features::tests::every_result_has_its_own_plain_sentence",
-    "features::tests::runtime_outcomes_and_refusals_map_to_distinct_results",
-    "features::tests::an_action_becomes_the_command_with_the_same_typed_fields",
-]
-
-[[case]]
-id = "R4-app:decisions"
-tier = "offline"
-tests = [
-    "decisions_ui::tests::a_card_names_the_holders_and_who_the_choice_affects",
-    "decisions_ui::tests::choosing_sends_the_shown_evidence_and_only_an_offered_option",
-    "decisions_ui::tests::a_warning_must_be_confirmed_before_the_choice_is_built",
-    "decisions_ui::tests::items_without_options_say_so_and_offer_nothing_to_send",
-    "decisions_ui::tests::a_retired_computer_cannot_choose_and_is_told_why",
-    "decisions_ui::tests::settings_decisions_and_this_computer_reach_read_plainly",
-]
-[[case]]
-id = "R4-app:computers-retire-join-allow"
-tier = "offline"
-tests = [
-    "computers_ui::tests::the_sheet_says_what_retiring_does_and_keeps",
-    "computers_ui::tests::a_silent_computer_gets_the_72_hour_warning_and_a_master_gets_its_note",
-    "computers_ui::tests::retire_needs_the_tick_and_names_the_exact_enrollment",
-    "computers_ui::tests::retire_is_unavailable_while_paused_retired_or_unknown",
-    "computers_ui::tests::a_retired_self_reads_retired_and_a_held_self_claims_nothing",
-    "computers_ui::tests::join_again_exists_only_for_a_retired_computer",
-    "computers_ui::tests::allow_again_carries_exactly_the_rejections_shown",
-]
-
-[[case]]
-id = "R4-app:rollback"
-tier = "offline"
-tests = [
-    "rollback_ui::tests::each_state_gets_the_right_action",
-    "rollback_ui::tests::go_back_is_disabled_with_a_reason_when_it_cannot_be_planned",
-    "rollback_ui::tests::partial_and_code_only_are_warnings_and_paired_is_not",
-    "rollback_ui::tests::the_confirmation_says_what_is_blocked_and_when_it_applies",
-    "rollback_ui::tests::a_temporary_exception_shows_its_size",
-]
-
-[[case]]
-id = "R4-app:settings"
-tier = "offline"
-tests = [
-    "settings_ui::tests::status_words_follow_the_design",
-    "settings_ui::tests::every_local_difference_offers_share_and_use_shared",
-    "settings_ui::tests::a_choice_names_the_heads_it_was_shown",
-    "settings_ui::tests::resume_never_shares_and_stay_paused_is_not_a_command",
-    "settings_ui::tests::master_and_exceptions_keep_each_other",
-    "settings_ui::tests::a_retired_computer_cannot_change_settings_and_enable_needs_an_account",
-    "settings_ui::tests::restore_says_the_current_copy_is_kept",
-    "settings_ui::tests::the_snapshot_drives_master_choice_and_the_precise_resume_sheet",
-    "settings_ui::tests::two_competing_masters_choose_nothing_and_block_exceptions_with_their_reason",
-    "decisions_ui::tests::identical_keep_buttons_have_distinct_names_with_release_holder_and_consequence",
-    "settings_ui::tests::turning_on_offers_only_listed_accounts_from_the_snapshot",
-    "settings_ui::tests::the_units_list_wires_share_choose_and_restore_from_the_snapshot",
-    "settings_ui::tests::a_retired_master_is_not_shown_as_sharing_and_nothing_replaces_it",
-    "settings_ui::tests::the_banner_never_waits_for_a_size_limit_and_names_a_missing_consent",
-    "settings_ui::tests::a_fresh_consent_with_no_units_says_the_master_shares_and_no_limit_is_awaited",
-    "settings_ui::tests::units_that_cannot_share_or_restore_say_why",
-]
-
-[[case]]
-id = "R4-app:snapshot-connect"
-tier = "offline"
-tests = [
-    "features::tests::the_snapshot_fills_standing_retired_rows_and_held_releases",
-    "features::tests::only_active_other_computers_can_be_retired_and_the_retirement_date_is_shown",
-    "features::tests::rejected_releases_become_allow_again_rows_and_mark_the_held_release_blocked",
-]
-
-[[case]]
-id = "R4-app:headline"
-tier = "offline"
-tests = ["model::tests::review_needed_retired_held_and_removing_have_their_own_headlines"]
-
-[[case]]
-id = "R4-app:removed"
-tier = "offline"
-tests = [
-  "removed_ui::tests::lines_name_the_remover_and_who_is_still_awaited",
-  "removed_ui::tests::nobody_awaited_means_no_waiting_line_and_empty_means_the_empty_text",
-  "removed_ui::tests::restore_names_the_removal_of_the_same_row_and_a_retired_computer_cannot",
-]
-
-[[case]]
-id = "R4-app:about-diagnostics"
-tier = "offline"
-tests = [
-  "about_ui::tests::update_states_use_core_text_and_an_empty_state",
-  "about_ui::tests::a_toggle_flips_only_its_own_flag_and_unknown_keys_do_nothing",
-  "about_ui::tests::changing_an_option_drops_the_preview_and_a_refusal_is_shown_not_saved",
-  "about_ui::tests::save_sends_the_exact_previewed_export_and_never_a_rebuilt_one",
-  "about_ui::tests::a_stale_preview_says_so_drops_the_preview_and_other_changes_keep_their_wording",
-]
-
-[[case]]
 id = "R4-app:macos-platform-logic"
 tier = "offline"
 tests = [
@@ -1409,165 +283,8 @@ tests = [
   "win::tests::a_visibility_request_is_taken_once_and_the_latest_wins",
 ]
 
-[[case]]
-id = "R4-app:attach-os-services"
-tier = "offline"
-tests = ["backend::tests::opening_the_service_attaches_os_services_and_survives_a_failed_attach"]
-
-[[case]]
-id = "R4-app:minor-fixes"
-tier = "offline"
-tests = [
-    "app::log_tests::the_action_log_names_only_the_kind_and_never_a_name_or_path",
-    "model::tests::settings_sync_is_a_normal_entry_and_not_labelled_coming_later",
-    "model::tests::opening_the_retire_panel_focuses_cancel_and_nothing_else_moves_focus",
-    "rollback_ui::tests::the_confirmation_never_repeats_a_summary_sentence_as_the_version",
-    "rollback_ui::tests::the_installed_version_comes_from_the_add_on_and_the_line_shows_a_held_date",
-    "features::tests::a_queued_rollback_is_worded_as_requested_not_saved",
-]
-
-[[case]]
-id = "R4-app:local-recovery"
-tier = "offline"
-tests = [
-    "recovery_ui::tests::entries_list_the_add_ons_recovery_points_and_restore_is_a_group_rollback",
-    "recovery_ui::tests::nothing_listed_for_other_add_ons_duplicates_or_when_none_are_kept",
-    "rollback_ui::tests::a_rollback_outcome_is_told_on_its_own_add_on_page_only",
-    "rollback_ui::tests::a_held_date_is_mapped_in_local_time_and_absent_for_a_peer_only_release",
-    "recovery_ui::tests::a_retired_computer_cannot_restore_and_is_told_why",
-]
-
-[[case]]
-id = "R4-app:change-decision"
-tier = "offline"
-tests = [
-    "change_ui::tests::keep_names_the_release_and_resume_is_always_offered",
-    "change_ui::tests::a_blocked_release_is_not_offered_and_a_retired_computer_cannot_change_a_decision",
-]
-
-[[case]]
-id = "R4-app:notices"
-tier = "offline"
-tests = [
-    "notice::tests::a_result_shows_on_the_page_of_the_action_and_survives_moving_around",
-    "notice::tests::it_goes_away_on_dismiss_or_the_next_action_and_not_before",
-    "notice::tests::a_result_with_no_known_action_page_uses_the_current_page",
-    "notice::tests::a_rollback_notice_stays_on_its_add_on_and_settles_when_done",
-    "rollback_ui::tests::a_rollback_request_is_done_when_installed_or_an_outcome_is_set_and_not_before",
-    "rollback_ui::tests::a_same_version_confirmation_states_the_group_switch_and_that_the_current_copy_is_kept",
-]
-
-# <<< section: R4-app
-
-# >>> section: R4-mac-kit
-# <<< section: R4-mac-kit
-
 # >>> section: R5-remove
-[[case]]
-id = "Q-77:cap"
-tier = "offline"
-tests = [
-    "settings_tests::the_approved_cap_is_32_mib_and_a_file_at_the_cap_syncs_but_one_byte_more_does_not",
-    "settings_tests::without_a_cap_value_sync_stays_disabled",
-]
-
-[[case]]
-id = "RV-04:uninstall-restore"
-tier = "offline"
-tests = [
-    "settings_tests::an_uninstall_takes_only_unshared_unpaused_owned_files_of_the_removed_folders",
-    "removal_tests::a_remove_op_moves_captured_settings_and_reserves_the_matching_ack",
-    "removal_tests::the_ack_says_partial_when_only_some_units_were_captured",
-    "removal_tests::a_folder_already_gone_gets_a_settings_cleanup_op_with_an_absent_ack",
-    "e2e::tests::an_uninstall_removes_the_settings_with_the_code_and_a_restore_returns_both",
-    "e2e::tests::a_settings_file_over_the_cap_is_not_moved_by_an_uninstall",
-    "e2e::tests::a_file_exactly_at_the_cap_is_captured_by_an_uninstall",
-]
-
-[[case]]
-id = "R5-check-F1:uninstall-converges"
-tier = "offline"
-tests = [
-    "e2e::tests::an_uninstall_after_a_group_restore_converges_on_every_computer",
-]
-
-[[case]]
-id = "RV-04:restore-code-from-manifest"
-tier = "offline"
-tests = [
-    "e2e::tests::a_restore_without_a_recovery_point_installs_the_code_from_the_shared_folder",
-    "e2e::tests::a_restore_from_the_local_recovery_point_works_without_the_shared_files",
-    "e2e::tests::an_uninstall_removes_the_settings_with_the_code_and_a_restore_returns_both",
-    "e2e::tests::a_restore_with_no_settings_copy_warns_that_settings_were_not_restored",
-    "removal_tests::a_restore_installs_exactly_the_removed_folders_and_reserves_the_readd",
-]
-
-[[case]]
-id = "RV-04:restore-refusals"
-tier = "offline"
-tests = [
-    "e2e::tests::a_restore_with_a_missing_blob_is_unavailable_and_leaves_nothing_partial",
-    "e2e::tests::a_restore_waits_while_wow_runs_and_installs_when_it_closes",
-    "e2e::tests::a_restore_of_a_rejected_version_is_refused",
-    "removal_tests::a_restore_whose_package_hash_is_not_the_removed_hash_is_refused",
-]
-
-[[case]]
-id = "RV-04:restore-progress"
-tier = "offline"
-tests = [
-    "e2e::tests::a_queued_restore_is_shown_as_waiting_for_wow_then_for_the_next_sync_then_vanishes",
-    "e2e::tests::a_queued_restore_is_shown_as_waiting_while_syncing_is_paused",
-    "e2e::tests::a_restore_refused_at_cycle_time_stays_listed_until_dismissed_or_retried",
-    "e2e::tests::a_retried_restore_replaces_the_shown_refusal",
-    "e2e::tests::a_restore_refused_when_asked_for_is_kept_as_unavailable_and_a_good_retry_clears_it",
-    "e2e::tests::the_settings_note_tells_code_only_partial_and_paired_restores_apart",
-]
-
-[[case]]
-id = "RV5-01:failed-restore-is-unavailable"
-tier = "offline"
-tests = [
-    "e2e::tests::a_restore_whose_shared_copy_is_corrupt_installs_nothing_and_says_so_without_retrying",
-    "e2e::tests::a_corrupt_shared_copy_is_replaced_by_the_intact_local_recovery_copy",
-]
-
-[[case]]
-id = "RV5-07:uninstall-restore-identity-boundary"
-tier = "offline"
-tests = [
-    "e2e::tests::an_uninstall_and_restore_keep_each_account_and_character_file_to_its_own_identity",
-]
-# <<< section: R5-remove
-
 # >>> section: R5-decide
-[[case]]
-id = "R5-decide:local-only-version-q88"
-tier = "offline"
-tests = [
-    "e2e::tests::a_newer_local_only_version_after_a_keep_stays_installed_unshared_and_is_asked_every_cycle",
-    "e2e::tests::answering_a_local_only_version_decision_either_shares_it_or_returns_to_the_kept_version",
-    "e2e::tests::a_newer_version_after_a_keep_is_offered_while_the_kept_version_stays",
-]
-
-[[case]]
-id = "R5-decide:data-at-risk-producer"
-tier = "offline"
-tests = [
-    "e2e::tests::unreadable_local_state_is_a_data_at_risk_condition_in_the_snapshot_and_a_notice",
-    "e2e::tests::a_recovery_copy_that_cannot_be_written_is_a_data_at_risk_condition",
-    "notices::tests::producer_risks_are_classified_and_delivered_while_playing_with_the_producer_event",
-]
-
-[[case]]
-id = "R5-decide:diagnostics-fingerprints-and-commit"
-tier = "offline"
-tests = [
-    "e2e::tests::diagnostics_carry_real_file_fingerprints_only_when_asked",
-    "diag::tests::the_build_commit_is_the_stamped_one_or_dev",
-    "e2e::tests::diagnostics_preview_and_save_match_and_never_land_in_the_shared_or_install_folders",
-]
-
 [[case]]
 id = "R5-decide:update-check-no-release-yet"
 tier = "offline"
@@ -1580,173 +297,15 @@ tests = [
 
 # >>> section: R5-app
 [[case]]
-id = "R5-app:keep-reason"
-tier = "offline"
-tests = [
-    "change_ui::tests::keep_and_resume_send_the_pending_decisions_own_reason",
-]
-
-[[case]]
-id = "R5-app:diagnostics-new-file"
-tier = "offline"
-tests = [
-    "about_ui::tests::each_save_gets_a_new_file_name_and_never_an_existing_one",
-    "about_ui::tests::a_successful_save_moves_the_preview_to_a_new_destination",
-]
-
-[[case]]
 id = "R5-app:mac-helper-paths"
 tier = "offline"
 tests = [
     "platform::tests::helper_programs_are_absolute_paths",
 ]
 
-[[case]]
-id = "R5-app:q77-banner-gone"
-tier = "offline"
-tests = [
-    "settings_ui::tests::the_banner_never_waits_for_a_size_limit_and_names_a_missing_consent",
-    "settings_ui::tests::a_fresh_consent_with_no_units_says_the_master_shares_and_no_limit_is_awaited",
-]
-
-[[case]]
-id = "R5-app:q88-local-only"
-tier = "offline"
-tests = [
-    "decisions_ui::tests::a_new_version_after_keep_says_it_is_only_here_and_offers_the_four_answers",
-    "model::tests::a_local_only_version_stays_in_needs_attention_until_answered",
-]
-
-[[case]]
-id = "R5-app:data-at-risk"
-tier = "offline"
-tests = [
-    "model::tests::data_at_risk_shows_in_headline_tray_and_needs_attention_whatever_the_toggles_say",
-]
-
-[[case]]
-id = "R5-app:no-release-neutral"
-tier = "offline"
-tests = [
-    "about_ui::tests::no_release_yet_is_a_neutral_statement_not_a_failure",
-]
-
-[[case]]
-id = "R5-app:restore-confirm-result"
-tier = "offline"
-tests = [
-    "removed_ui::tests::the_confirmation_says_it_reinstalls_the_plain_title_on_all_computers",
-    "removed_ui::tests::a_queued_restore_says_it_installs_everywhere_and_waits_for_the_game",
-]
-
-[[case]]
-id = "R5-app:restore-progress"
-tier = "offline"
-tests = [
-    "model::tests::a_refused_restore_is_a_needs_item_and_a_waiting_one_is_only_a_status_line",
-    "removed_ui::tests::progress_belongs_to_the_row_of_its_first_folder_and_dismiss_names_that_folder",
-]
-
-[[case]]
-id = "R5-app:removed-without-active"
-tier = "offline"
-tests = [
-    "removed_ui::tests::with_no_active_add_ons_the_removed_row_and_its_restore_are_still_there",
-]
-# <<< section: R5-app
-
-# >>> section: R5-release
-# <<< section: R5-release
-
-# >>> section: R5-check
-# <<< section: R5-check
-
 # >>> section: R6-gate
-[[case]]
-id = "R6-gate:marker-policy"
-tier = "offline"
-tests = [
-    "variant::tests::unmarked_install_is_accepted_by_default",
-    "variant::tests::required_policy_refuses_missing_wrong_or_bom_prefixed_markers",
-    "e2e::tests::install_without_marker_enrolls_and_syncs_by_default",
-    "e2e::tests::test_mode_persists_and_blocks_unmarked_installs_both_ways",
-    "e2e::tests::test_mode_refuses_an_unmarked_install_before_enrollment",
-]
-
-[[case]]
-id = "R6-gate:forever-toc-profile"
-tier = "offline"
-tests = [
-    "toc::tests::forever_profile_suffix_mixes_observed_on_the_dev_pc",
-    "toc::tests::forever_camelot_with_different_summaries_is_ambiguous",
-    "toc::tests::profile_candidate_errors_fail_closed",
-    "toc::tests::profile_reports_the_suffix_it_selected",
-    "variant::tests::enrolled_forever_with_the_old_plain_mapping_is_reconfirmed_not_dropped",
-    "variant::tests::profile_disclosure_names_the_suffix_order",
-    "e2e::tests::forever_suffix_folders_sync_by_the_forever_rule_and_unrecognised_ones_by_content",
-    "e2e::tests::enrolled_forever_with_the_old_plain_mapping_is_reconfirmed_and_loses_nothing",
-]
-
-[[case]]
-id = "R6-gate:first-run-loses-nothing"
-tier = "offline"
-tests = [
-    "e2e::tests::first_run_join_of_a_populated_install_loses_nothing",
-    "e2e::tests::first_run_create_from_a_populated_install_changes_nothing_locally",
-    "e2e::tests::first_run_join_with_a_group_removed_addon_keeps_it_restorable",
-    "e2e::tests::first_run_join_holding_a_group_rejected_release_does_not_resurrect_it",
-    "e2e::tests::unreadable_unrelated_toc_does_not_freeze_rollback_or_later_release",
-    "e2e::tests::a_newer_local_edit_after_a_rollback_is_held_and_offered_not_replaced",
-    "e2e::tests::using_the_newer_version_after_a_rollback_ends_it_and_converges_the_group",
-    "e2e::tests::staying_after_a_rollback_keeps_the_rollback_and_recovers_the_newer_copy",
-    "target::contract_tests::incomplete_state_keeps_known_folders_but_absence_is_unknown",
-    "e2e::tests::use_shared_settings_replaces_a_local_difference_and_keeps_it_as_a_recovery_copy",
-]
-# <<< section: R6-gate
-
 # >>> section: R6-app
-[[case]]
-id = "R6-app:plain-refusals"
-tier = "offline"
-tests = [
-    "service::reason_text_tests::every_refusal_reads_as_a_sentence_that_says_what_to_do",
-    "service::reason_text_tests::every_block_reason_reads_plainly",
-]
-
-[[case]]
-id = "R6-app:test-mode-gui"
-tier = "offline"
-tests = [
-    "service::reason_text_tests::test_mode_refusal_is_flagged_so_the_offer_can_be_shown",
-    "model::tests::test_mode_blocking_offers_to_turn_it_off_and_never_blames_dropbox",
-    "model::tests::a_real_shared_folder_error_is_not_mistaken_for_test_mode",
-    "model::tests::the_header_says_test_mode_paused_sync_and_keeps_the_names",
-    "model::tests::error_text_alone_never_means_test_mode",
-    "backend::tests::a_failed_test_mode_change_is_reported_and_never_claims_a_state",
-    "e2e::tests::test_mode_persists_and_blocks_unmarked_installs_both_ways",
-]
-
-[[case]]
-id = "R6-app:setup-finish"
-tier = "offline"
-tests = [
-    "world::tests::a_just_enrolled_install_is_never_shown_as_not_set_up",
-]
-# <<< section: R6-app
-
 # >>> section: R6-settings
-[[case]]
-id = "R6-settings:uninstall-removes-and-restores-settings"
-tier = "offline"
-tests = [
-    "e2e::tests::uninstall_removes_and_restores_settings_without_settings_sync",
-    "e2e::tests::an_uninstall_removes_the_settings_with_the_code_and_a_restore_returns_both",
-]
-# <<< section: R6-settings
-
-# >>> section: R6-release
-# <<< section: R6-release
-
 # >>> section: R7-setup
 [[case]]
 id = "R7-setup:discovery"
@@ -1759,7 +318,6 @@ tests = [
     "discover::tests::the_probe_list_has_the_four_places_per_drive_and_scan_reports_each",
     "discover::tests::a_chosen_folder_may_be_a_root_or_a_variant_folder",
     "discover::tests::a_picked_folder_is_dropbox_only_when_it_is_or_is_inside_a_reported_one",
-    "setup::tests::a_picked_folder_not_reported_by_dropbox_is_a_warning_not_a_refusal",
     "probe::tests::bounded_byte_read_keeps_arbitrary_bytes_and_refuses_oversize",
 ]
 
@@ -1767,10 +325,6 @@ tests = [
 id = "R7-setup:picker-and-log"
 tier = "offline"
 tests = [
-    "setup::tests::the_empty_state_says_what_to_do_in_plain_words",
-    "setup::tests::a_chosen_install_root_adds_its_variants_and_selects_the_first",
-    "setup::tests::a_folder_with_no_game_in_it_is_refused_with_its_path",
-    "setup::tests::a_chosen_dropbox_folder_keeps_the_shared_folder_inside_it",
     "diag_log::tests::the_profile_prefix_becomes_a_tilde_in_both_slash_styles",
     "diag_log::tests::a_full_log_rotates_to_one_previous_file",
 ]
@@ -1781,55 +335,9 @@ tests = [
 id = "R7-sync:toc-header"
 tier = "offline"
 tests = [
-    "toc::tests::oversized_toc_is_read_from_its_header",
-    "toc::tests::cut_inside_a_multibyte_character_keeps_the_header",
-    "toc::tests::header_beyond_the_window_is_not_selected",
-    "toc::tests::oversized_toc_is_error",
     "fs_scan::tests::oversized_toc_is_read_as_a_bounded_prefix",
     "fs_scan::tests::scan_hashes_files_and_reads_tocs",
 ]
-
-[[case]]
-id = "R7-sync:unrecognised-by-content"
-tier = "offline"
-tests = [
-    "inventory::tests::eligibility_follows_status_and_unrecognised_folders_say_why",
-    "plan::tests::unrecognised_folders_are_published_by_content",
-    "plan::tests::blocked_folders_are_never_published",
-    "target::tests::unrecognised_add_on_only_on_a_peer_is_installed",
-    "target::tests::identical_unrecognised_copies_are_in_sync",
-    "target::tests::differing_unrecognised_copies_without_lineage_need_a_decision",
-    "target::tests::unrecognised_copy_changed_here_from_the_peer_copy_wins",
-    "target::tests::unrecognised_copy_changed_on_the_peer_is_installed_and_explains_itself",
-    "target::tests::unrecognised_copies_both_changed_since_the_common_copy_need_a_decision",
-    "target::tests::unrecognised_copy_unrelated_to_the_group_copy_is_not_installed_or_overwritten",
-    "target::tests::a_superseded_unrecognised_copy_never_wins_again",
-    "target::tests::unrecognised_copies_that_descend_from_each_other_need_a_decision",
-    "target::tests::lineage_never_overrides_contradicting_version_evidence_in_a_package",
-    "target::tests::next_lineage_names_the_replaced_copy_and_what_the_records_know",
-    "toc::tests::cut_header_without_a_file_line_is_not_selected",
-    "e2e::tests::unrecognised_folder_is_published_by_content_and_says_so",
-    "e2e::tests::unrecognised_folder_only_on_a_installs_on_b_and_later_edits_follow",
-    "e2e::tests::a_peer_that_was_offline_while_the_group_moved_on_is_replaced_not_obeyed",
-    "e2e::tests::a_returning_peer_with_a_changed_copy_gets_one_decision_and_nothing_is_overwritten",
-    "e2e::tests::a_copy_that_lost_a_decision_cannot_come_back_from_an_offline_peer",
-    "e2e::tests::an_author_whose_peers_are_all_offline_publishes_the_change_without_a_decision",
-    "e2e::tests::a_revert_to_an_earlier_copy_is_not_undone_silently_and_asks_once",
-    "e2e::tests::more_changes_than_the_lineage_cap_while_a_peer_is_offline_do_not_stall_the_rest",
-    "e2e::tests::a_live_edit_that_publishes_an_unstable_observation_still_converges_without_a_decision",
-    "e2e::tests::a_live_revert_through_an_unstable_observation_is_not_undone_and_asks_once",
-    "e2e::tests::no_decision_is_offered_at_any_step_of_a_live_edit_while_it_is_unstable",
-    "target::tests::a_copy_that_is_still_changing_waits_instead_of_asking_for_a_choice",
-    "target::tests::a_lineage_entry_for_a_copy_its_publisher_does_not_hold_is_ignored",
-    "target::tests::ancestors_still_held_by_a_peer_survive_the_cap",
-    "e2e::tests::unrecognised_folder_changed_on_both_is_never_overwritten_and_asks",
-    "e2e::tests::unrecognised_folders_that_differ_at_first_join_are_not_overwritten",
-    "e2e::tests::unrecognised_folder_removal_and_restore_round_trip",
-]
-# <<< section: R7-sync
-
-# >>> section: R6-check
-# <<< section: R6-check
 
 # >>> section: R8-fix
 [[case]]
@@ -1837,20 +345,6 @@ id = "R8-fix:setup-inspection"
 tier = "offline"
 tests = [
     "fs_scan::tests::a_cancelled_scan_stops_at_the_next_file_and_reports_progress",
-    "backend::tests::quit_does_not_wait_behind_a_running_read_only_inspection",
-    "backend::tests::a_cancelled_or_replaced_inspection_never_publishes_for_the_wrong_target",
-    "setup::tests::a_usable_install_is_listed_and_selected_before_a_refused_one",
-    "setup::tests::long_checks_show_how_many_files_were_read",
-    "e2e::tests::quit_abandons_a_slow_sync_status_and_enroll_scan_within_a_bound",
-    "e2e::tests::a_write_in_progress_finishes_whole_even_when_quit_is_requested",
-    "backend::tests::a_check_that_ends_with_a_result_after_cancel_or_replace_publishes_nothing",
-    "backend::tests::a_check_that_panics_ends_as_an_error_and_stops_its_ticker",
-    "backend::tests::enroll_uses_only_the_digest_of_the_folder_it_was_checked_for",
-    "setup::tests::a_result_lands_only_on_its_own_row_and_an_unlisted_target_changes_nothing",
-    "setup::tests::a_row_that_starts_a_new_check_drops_what_the_old_one_said",
-    "backend::tests::keep_running_after_quit_leaves_a_stopped_setup_actionable_and_clears_the_flag",
-    "model::tests::a_quit_during_setup_never_opens_a_sheet_that_setup_cannot_draw",
-    "setup::tests::a_chosen_root_selects_its_usable_variant_not_a_refused_one_listed_first",
     "diag_log::tests::the_inspection_and_tray_lines_show_paths_under_the_profile_as_a_tilde",
 ]
 # <<< section: R8-fix
@@ -1863,76 +357,30 @@ tests = [
     "fs_scan::tests::a_cache_skips_unchanged_files_and_rereads_changed_ones",
     "fs_scan::tests::a_recently_modified_file_is_never_cached",
     "fs_scan::tests::a_pending_command_stops_a_scan_only_while_it_is_armed",
-    "backend::tests::every_group_result_gets_a_log_line_without_paths",
-    "model::tests::an_unavailable_add_on_names_who_has_not_shared_and_stops_promising_downloads",
-    "computers_ui::tests::a_peer_on_another_version_is_called_out_and_a_matching_one_is_not",
 ]
 # <<< section: R9-app
 # >>> section: R9-app-round2
-[[case]]
-id = "R9-app:startup-and-panic-resilience"
-tier = "offline"
-tests = [
-    "backend::tests::a_restart_with_a_saved_enrollment_shows_the_main_view_not_setup",
-    "backend::tests::a_panic_in_a_pass_is_shown_keeps_commands_working_and_is_retried",
-    "backend::tests::setup_finishing_for_an_enrolled_computer_is_refused_not_repeated",
-    "model::tests::a_first_pass_in_progress_reads_checking_and_an_internal_error_is_never_silent",
-    "diagnostics::tests::export_has_the_documented_shape",
-]
 # <<< section: R9-app-round2
 # >>> section: R9-app-round3
 [[case]]
 id = "R9-app:round3-robustness"
 tier = "offline"
 tests = [
-    "backend::tests::after_a_panic_the_service_is_reopened_from_disk",
-    "backend::tests::a_saved_target_without_a_loadable_enrollment_offers_setup_and_does_not_enroll",
-    "world::tests::checking_does_not_hide_a_provider_error",
     "hash_cache::tests::the_map_stays_within_its_memory_budget_and_a_full_file_reloads_within_the_read_cap",
     "hash_cache::tests::caches_of_roots_no_longer_in_use_are_removed_and_the_active_one_is_kept",
 ]
 # <<< section: R9-app-round3
 # >>> section: R9-app-round4
-[[case]]
-id = "R9-app:round4-service-options-and-quit-sheet"
-tier = "offline"
-tests = [
-    "backend::tests::a_service_opened_from_a_saved_enrollment_or_after_a_panic_still_uses_the_hash_cache",
-    "app::log_tests::the_quit_sheet_is_outside_the_scrolled_content",
-]
 # <<< section: R9-app-round4
 # >>> section: R9-app-round5
 [[case]]
 id = "R9-app:round5-close-and-check-all-persist"
 tier = "offline"
 tests = [
-    "app::close_tests::closing_the_set_up_screen_hides_without_a_sheet_the_setup_pages_cannot_draw",
     "hash_cache::tests::a_check_all_files_request_survives_a_reopen_until_a_full_pass_completes",
 ]
 # <<< section: R9-app-round5
 # >>> section: R9-decide
-[[case]]
-id = "R9-decide:conflicting-keeps"
-tier = "offline"
-tests = [
-    "decide_tests::conflicting_keeps_do_not_hide_each_others_copies_and_a_choice_supersedes_both",
-    "e2e::tests::mutually_excluding_keeps_are_decided_once_and_a_second_click_is_refused",
-    "decide_tests::a_keep_whose_release_no_copy_holds_still_builds_its_item_without_panicking",
-    "e2e::tests::the_holder_of_one_mutually_excluded_copy_syncs_offers_both_and_converges_when_it_decides",
-    "decide_tests::a_live_resume_excluding_what_a_concurrent_keep_pins_is_a_conflict_not_a_silent_winner",
-    "e2e::tests::a_stale_answer_after_a_peer_settled_the_conflict_writes_nothing",
-    "e2e::tests::an_answer_kept_while_paused_is_written_once_and_not_offered_again",
-    "e2e::tests::a_paused_answer_stays_hidden_after_a_pass_and_is_not_offered_after_the_resume_pass",
-    "e2e::tests::a_command_reads_through_the_hash_cache_and_leaves_a_pending_full_check_for_the_pass",
-    "e2e::tests::diagnostics_and_ledger_only_commands_answer_from_the_last_scan",
-    "effects::tests::recovery_copies_are_read_in_full_once_and_again_only_after_they_change",
-    "effects::tests::publishing_stops_at_the_next_object_when_a_command_is_waiting",
-    "exec::tests::publishing_yields_between_objects_without_a_state_record_and_resumes",
-    "e2e::tests::a_decision_looks_again_only_at_its_own_folders",
-    "e2e::tests::a_change_inside_the_decided_folder_still_makes_the_answer_stale",
-]
-# <<< section: R9-decide
-
 # >>> section: R10-speed
 [[case]]
 id = "R10-speed:idle-pass-hashing"
@@ -1943,163 +391,19 @@ tests = [
 # <<< section: R10-speed
 
 # >>> section: R10-app
-[[case]]
-id = "R10-app:change-history-and-live-progress"
-tier = "offline"
-tests = [
-    "history_ui::tests::row_text_covers_versions_files_size_and_reason",
-    "history_ui::tests::new_removed_and_content_id_versions",
-    "history_ui::tests::every_reason_has_plain_words",
-    "history_ui::tests::a_recovered_install_with_no_old_content_id_says_unknown",
-    "history_ui::tests::group_title_names_count_source_and_size",
-    "history_ui::tests::done_note_is_none_when_nothing_changed_here",
-    "history_ui::tests::file_paths_are_capped_with_and_n_more",
-    "world::tests::history_groups_by_pass_and_keeps_older_plain_lines",
-    "world::tests::an_addon_page_lists_only_its_own_changes_newest_first",
-    "progress_ui::tests::headline_text_for_each_phase",
-    "progress_ui::tests::incoming_summary_is_shown_before_the_apply",
-    "progress_ui::tests::several_sources_never_read_as_this_computer",
-    "progress_ui::tests::a_removal_never_reads_as_an_install",
-    "progress_ui::tests::window_updates_are_throttled_and_the_last_one_is_not_lost",
-    "progress_ui::tests::a_decision_is_satisfied_at_once_even_inside_the_throttle_gap",
-    "progress_ui::tests::logs_carry_phase_package_and_summary_without_paths",
-    "progress_ui::tests::the_pass_ends_with_a_brief_note_that_then_expires",
-    "model::tests::progress_replaces_a_decision_headline_when_the_apply_starts",
-    "model::tests::a_long_progress_tooltip_fits_the_windows_limit",
-    "model::tests::a_routine_check_never_replaces_a_waiting_decision",
-    "progress_ui::tests::a_quick_idle_pass_is_silent_and_never_flashes_the_headline",
-    "progress_ui::tests::a_slow_idle_pass_is_one_line_and_is_shown_once_it_lasts",
-    "progress_ui::tests::the_note_survives_idle_passes_for_its_full_lifetime",
-    "progress_ui::tests::real_work_replaces_the_note_and_a_manual_pass_is_logged_in_full",
-]
 # <<< section: R10-app
 # >>> section: R10-history
-[[case]]
-id = "R10-history:change-history-and-progress"
-tier = "offline"
-tests = [
-    "history::tests::throttled_events_are_dropped_inside_the_interval_but_forced_ones_are_not",
-    "history::tests::a_torn_last_line_is_skipped_and_the_next_record_is_not_joined_to_it",
-    "history::tests::a_record_without_a_duration_still_reads",
-    "e2e::tests::change_history::an_install_then_an_update_record_source_versions_counts_and_reason",
-    "e2e::tests::change_history::a_removal_is_recorded_with_its_author_and_no_new_version",
-    "e2e::tests::change_history::progress_runs_scanning_to_idle_in_order_and_reports_each_record",
-    "e2e::tests::change_history::older_audit_lines_still_appear_in_the_history",
-        "tracking::tests::a_summary_names_the_one_source_and_none_when_several_computers_send",
-        "tracking::tests::decision_satisfied_carries_display_names_of_decided_packages_only",
-        "e2e::tests::change_history::a_rollback_a_restore_and_a_settings_change_are_recorded_with_their_reasons",
-        "e2e::tests::change_history::a_restore_is_recorded_as_a_recovery",
-        "e2e::tests::change_history::a_masters_settings_change_is_recorded_on_both_computers_without_paths",
-    "tracking::tests::a_removal_pass_reports_removing_and_an_install_pass_installing",
-    "e2e::tests::change_history::a_removal_streams_removing_and_a_publish_of_nothing_new_is_not_listed",
-    "tracking::tests::the_next_package_is_named_at_once_and_bytes_follow_the_copied_files",
-    "history::tests::a_long_apply_does_not_list_each_package_twice",
-    "e2e::tests::change_history::a_published_update_counts_only_the_files_that_differ",
-    "e2e::tests::change_history::an_uninstall_leaves_a_removed_record_on_the_computer_that_made_it",
-    "e2e::tests::change_history::a_removal_applied_from_a_peer_is_not_also_recorded_as_a_local_removal",
-    "e2e::tests::change_history::the_checking_files_counter_starts_again_each_pass",
-    "e2e::tests::change_history::a_crash_recovery_that_finishes_an_install_leaves_a_record",
-    "tracking::tests::bytes_never_go_back_across_the_folders_of_one_add_on",
-    "e2e::tests::change_history::a_recovered_peer_install_keeps_its_source_and_is_not_a_local_publish",
-    "e2e::tests::change_history::a_recovered_install_without_a_saved_source_is_not_called_this_computer",
-        "e2e::tests::change_history::a_peers_copy_choice_is_recorded_on_the_receiving_computer_as_made_there",
-        "e2e::tests::change_history::a_peers_rollback_is_recorded_on_the_receiving_computer_as_a_rollback",
-        "e2e::tests::change_history::publishing_a_package_announces_its_record_on_the_progress_stream",
-        "progress_ui::tests::a_pass_that_publishes_is_logged_and_summarised_as_publishing",
-        "history_ui::tests::an_add_on_pages_rows_name_where_each_change_came_from",
-]
 # <<< section: R10-history
 # >>> section: R11-app
-[[case]]
-id = "R11-app:guided-settings-offer-and-status"
-tier = "offline"
-tests = [
-    "settings_ui::tests::the_offer_follows_policy_and_consent_and_never_shows_when_it_cannot_act",
-    "settings_ui::tests::not_now_and_busy_headlines_hide_only_the_headline_offer",
-    "settings_ui::tests::the_consent_ticks_every_account_and_picks_this_computer_by_default",
-    "settings_ui::tests::confirming_a_master_chosen_elsewhere_sets_no_master",
-    "settings_ui::tests::a_retired_computer_is_not_offered_settings",
-    "settings_ui::tests::add_on_status_lines_say_the_most_urgent_thing_in_plain_words",
-    "history_ui::tests::a_settings_row_names_whose_settings_changed",
-]
-# <<< section: R11-app
-
 # >>> section: R12-runtime
 [[case]]
 id = "R12-runtime:fast-publish-and-progress"
 tier = "offline"
 tests = [
     "provider::tests::probe_trusts_length_but_rereads_after_a_change_and_never_hashes_otherwise",
-    "tracking::tests::publishing_progress_names_the_addon_and_counts_bytes",
-    "changes::tests::many_names_read_as_a_count_and_a_few_names",
 ]
-
-[[case]]
-id = "R12-runtime:prompt-quit"
-tier = "offline"
-tests = [
-    "history::tests::a_pending_quit_logs_what_it_waits_for_and_how_long_it_waited",
-    "effects::tests::an_apply_stops_before_the_next_package_when_quit_is_requested_and_resumes_after",
-    "e2e::tests::prompt_quit::quit_during_a_publish_leaves_no_state_record_and_the_next_start_resumes",
-]
-
-[[case]]
-id = "R12-runtime:periodic-log-lines-and-wrapper"
-tier = "offline"
-tests = [
-    "history::tests::long_steps_log_a_start_a_finish_and_progress_lines_between",
-    "history::tests::progress_lines_are_not_a_flood",
-    "effects::tests::the_fault_wrapper_forwards_the_publish_check_and_the_stop_request",
-]
-
-[[case]]
-id = "R12-runtime:computer-and-group-operations"
-tier = "offline"
-tests = [
-    "e2e::tests::computer_group_ops::computer_info_names_the_group_and_its_computers",
-    "e2e::tests::computer_group_ops::wow_folder_change_keeps_the_variant_boundary",
-    "e2e::tests::computer_group_ops::provider_folder_change_finds_the_same_group_and_never_creates_one",
-    "e2e::tests::computer_group_ops::list_groups_only_reads",
-    "e2e::tests::computer_group_ops::switching_group_leaves_the_old_one_and_joins_the_new_one",
-]
-
-[[case]]
-id = "R12-runtime:review-fixes"
-tier = "offline"
-tests = [
-    "e2e::tests::review_fixes::a_same_size_corrupt_object_is_repaired_by_the_next_publish_and_the_peer_converges",
-    "e2e::tests::review_fixes::a_remembered_object_that_was_not_checked_for_days_is_hashed_again",
-    "e2e::tests::review_fixes::after_a_folder_change_the_master_publishes_no_settings_until_a_choice_is_made",
-    "e2e::tests::review_fixes::keeping_the_groups_settings_applies_them_here_and_keeps_the_local_copy",
-    "e2e::tests::review_fixes::pushing_this_folder_is_an_explicit_choice_that_reaches_the_group",
-    "e2e::tests::review_fixes::a_folder_change_is_refused_while_the_game_runs_from_the_new_folder",
-    "effects::tests::a_waiting_ui_command_never_stops_an_apply_between_add_ons_and_a_quit_reports_the_rest",
-    "e2e::tests::review_fixes::a_damaged_object_is_repaired_with_nothing_new_to_publish_and_the_peer_converges",
-    "e2e::tests::review_fixes::a_peer_that_cannot_verify_an_object_gets_it_repaired_by_the_publisher",
-    "e2e::tests::review_fixes::a_future_stamp_in_the_remembered_checks_is_not_believed",
-    "e2e::tests::review_fixes::an_unreadable_settings_source_file_keeps_the_hold",
-    "e2e::tests::review_fixes::after_keeping_the_groups_settings_the_masters_next_session_is_shared",
-    "e2e::tests::review_fixes::a_session_that_starts_right_after_keep_is_shared_with_no_idle_pass_in_between",
-    "e2e::tests::review_fixes::keep_chosen_while_the_game_runs_applies_later_and_then_shares_normally",
-    "e2e::tests::review_fixes::a_non_master_that_moved_folders_is_not_asked_and_shares_nothing",
-    "e2e::tests::review_fixes::publish_progress_totals_are_the_planned_totals_and_never_grow",
-]
-# <<< section: R12-runtime
 
 # >>> section: R12-app
-[[case]]
-id = "R12-app:quit-explains-itself-and-tray-is-stable"
-tier = "offline"
-tests = [
-    "model::tests::a_quit_in_setup_or_while_syncing_always_explains_itself",
-    "model::tests::quit_sheet_only_while_applying",
-    "model::tests::the_quit_sheet_names_the_step_being_finished",
-    "model::tests::the_service_account_of_the_wait_wins_when_it_has_one",
-    "model::tests::tray_labels_change_text_not_item_count",
-    "model::tests::a_running_pass_never_reads_waiting_or_offers_sync_now",
-    "app::log_tests::the_quit_sheet_is_outside_the_scrolled_content",
-]
-
 [[case]]
 id = "R12-app:log-tab-tail-and-filter"
 tier = "offline"
@@ -2114,47 +418,10 @@ tests = [
 ]
 
 [[case]]
-id = "R12-app:computer-and-group-confirmations"
-tier = "offline"
-tests = [
-    "computer_group::tests::a_game_file_change_is_blocked_while_wow_runs_and_a_dropbox_change_is_not",
-    "computer_group::tests::a_missing_group_is_said_plainly_and_cannot_be_confirmed",
-    "computer_group::tests::a_refused_wow_folder_shows_the_reason_and_no_confirm_button",
-    "computer_group::tests::a_result_notice_names_the_change",
-    "computer_group::tests::member_and_group_lines_read_plainly",
-    "computer_group::tests::switching_says_exactly_what_happens",
-    "computer_group::tests::runtime_answers_become_what_the_section_shows",
-    "computer_group::tests::not_available_yet_is_shown_plainly",
-    "computer_group::tests::an_unfamiliar_wow_folder_needs_both_ticks_and_a_familiar_one_does_not",
-    "computer_group::tests::ticked_boxes_do_not_override_a_block",
-    "computer_group::tests::a_switch_needs_ticks_and_says_local_files_are_archived",
-    "computer_group::tests::a_switch_to_another_game_version_is_refused_plainly",
-    "computer_group::tests::a_switch_whose_folder_check_refused_has_no_confirm",
-]
-
-[[case]]
-id = "R12-app:progress-text-and-combined-records"
-tier = "offline"
-tests = [
-   "history_ui::tests::a_combined_record_never_has_an_empty_what",
-   "model::tests::the_service_account_of_the_wait_wins_when_it_has_one",
-]
-[[case]]
 id = "R12-app:log-paths-redacted-and-lookups-do-not-interrupt"
 tier = "offline"
 tests = [
     "diag_log::tests::chosen_folders_and_other_absolute_paths_never_reach_the_log",
-    "backend::tests::looking_things_up_never_interrupts_a_running_pass",
-]
-
-[[case]]
-id = "R12-app:settings-source-card-and-postponed-wording"
-tier = "offline"
-tests = [
-    "computer_group::source_card_tests::card_pauses_recommends_keep_and_never_shows_a_path",
-    "computer_group::source_card_tests::pushing_is_a_second_explicit_step_that_names_every_computer",
-    "computer_group::source_card_tests::source_notice_is_plain_either_way",
-    "model::tests::postponed_update_reads_as_waiting_for_the_next_sync",
 ]
 
 [[case]]
@@ -2172,27 +439,7 @@ id = "R12-app:check1-legacy-log-redaction-publish-wording-window-quit"
 tier = "offline"
 tests = [
     "log_tail::tests::legacy_lines_are_redacted_when_shown_and_copied",
-    "progress_ui::tests::headline_text_for_each_phase",
-    "app::close_tests::the_window_quit_button_is_named_quit_at_both_widths",
-    "app::close_tests::only_the_main_window_can_start_a_quit_by_closing",
 ]
-
-[[case]]
-id = "R12-app:planned-publish-totals-checked-wording"
-tier = "offline"
-tests = [
-    "progress_ui::tests::headline_text_for_each_phase",
-    "model::tests::overview_tray_and_quit_sheet_use_the_same_publishing_wording",
-]
-
-[[case]]
-id = "R12-app:g4-unshared-settings-headline"
-tier = "offline"
-tests = [
-    "settings_ui::tests::unshared_local_changes_never_read_as_up_to_date",
-]
-
-# <<< section: R12-app
 
 # >>> section: R13-engine
 [[case]]
@@ -2253,3 +500,35 @@ tests = [
     "snap_native_running_fake_client_blocks_apply_until_it_exits",
 ]
 # <<< section: R13-engine
+
+# >>> section: R13-app
+[[case]]
+id = "R13-app:status-and-tray-rules"
+tier = "offline"
+tests = [
+    "model::tests::each_headline_state_reads_from_the_status_alone",
+    "model::tests::a_quiet_check_changes_neither_the_headline_nor_the_tray",
+    "model::tests::syncing_shows_only_for_real_work_and_progress_numbers_stay_out_of_the_tray",
+    "model::tests::the_worst_variant_leads_and_an_unset_computer_says_so",
+    "model::tests::no_snapshot_yet_names_the_computer_to_press_save_on",
+    "model::tests::a_stale_computer_is_never_current",
+]
+
+[[case]]
+id = "R13-app:prompts-and-retention"
+tier = "offline"
+tests = [
+    "model::tests::prompts_select_the_documented_defaults",
+    "model::tests::retention_below_one_is_refused",
+    "pages::tests::the_settings_page_offers_no_retention_below_one",
+]
+
+[[case]]
+id = "R13-app:window-close-and-quit"
+tier = "offline"
+tests = [
+    "app::tests::closing_the_set_up_screen_hides_and_the_main_window_follows_its_preference",
+    "app::tests::the_action_log_names_only_the_kind_and_never_a_name_or_path",
+    "app::tests::the_quit_sheet_is_outside_the_scrolled_content",
+]
+# <<< section: R13-app

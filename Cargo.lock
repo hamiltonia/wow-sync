@@ -5355,15 +5355,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
-name = "unicode-normalization"
-version = "0.1.24"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5033c97c4262335cded6d6fc3e5c18ab755e1a3dc96376350f3d8e9f009ad956"
-dependencies = [
- "tinyvec",
-]
-
-[[package]]
 name = "unicode-properties"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6311,7 +6302,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wow-sync-adapters"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "getrandom 0.3.4",
  "native-tls",
@@ -6323,52 +6314,23 @@ dependencies = [
 
 [[package]]
 name = "wow-sync-app"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "embed-resource",
  "gpui",
  "gpui_platform",
  "png 0.18.1",
  "raw-window-handle",
- "tray-icon",
- "wow-sync-core",
- "wow-sync-runtime",
-]
-
-[[package]]
-name = "wow-sync-core"
-version = "0.4.1"
-dependencies = [
  "serde",
  "serde_json",
- "sha2",
- "unicode-normalization",
-]
-
-[[package]]
-name = "wow-sync-proto"
-version = "0.4.1"
-dependencies = [
- "gpui",
- "gpui_platform",
- "raw-window-handle",
  "tray-icon",
- "wow-sync-core",
-]
-
-[[package]]
-name = "wow-sync-runtime"
-version = "0.4.1"
-dependencies = [
- "serde",
- "serde_json",
  "wow-sync-adapters",
- "wow-sync-core",
+ "wow-sync-snap",
 ]
 
 [[package]]
 name = "wow-sync-snap"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "getrandom 0.3.4",
  "serde",
@@ -6421,7 +6383,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",

@@ -48,6 +48,8 @@ pub enum Tone {
     Help,
     Error,
     Unknown,
+    /// Kept for the palette's seventh slot; v0.5 has no pause.
+    #[allow(dead_code)]
     Paused,
 }
 
