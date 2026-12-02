@@ -196,14 +196,20 @@ impl Engine {
     }
 
     pub(crate) fn crash_point(&mut self) -> Result<()> {
-        if self.crashed {
-            return Err(SnapError::Io("injected crash".into()));
-        }
+        self.ensure_alive()?;
         if self.crash_at == Some(self.crash_steps) {
             self.crashed = true;
             return Err(SnapError::Io("injected crash".into()));
         }
         self.crash_steps += 1;
+        Ok(())
+    }
+
+    /// A simulated dead process does nothing more: no journal write, no operation, no tick.
+    pub(crate) fn ensure_alive(&self) -> Result<()> {
+        if self.crashed {
+            return Err(SnapError::Io("injected crash".into()));
+        }
         Ok(())
     }
 
@@ -235,6 +241,7 @@ impl Engine {
                 }));
         if done {
             self.log("Finished recording an update that was interrupted");
+            drop_expected(&j);
         } else {
             self.rollback_swap(vc, &j)?;
             self.log("Undid an update that was interrupted; your files are as they were before it");
@@ -244,18 +251,37 @@ impl Engine {
         Ok(())
     }
 
-    /// Puts every folder of an unfinished swap back and restores the manifests.
+    /// Puts every folder of an unfinished swap back and restores the manifests. A live folder
+    /// that is not what the swap put there (created or changed after the crash, for example
+    /// by the game) is never deleted: it moves to `backups\recovered-<op>-<kind>`.
     pub(crate) fn rollback_swap(&self, vc: &VariantConfig, j: &state::SwapJournal) -> Result<()> {
         let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
-        let discard = vc.work_dir().join(format!("discard-{}", j.op));
+        let work = vc.work_dir();
+        let discard = work.join(format!("discard-{}", j.op));
         for en in j.entries.iter().rev() {
             let aside = |from: &Path| -> Result<()> {
-                if !exists(&en.source) && en.source.parent().is_some_and(|p| p.is_dir()) {
-                    rename_retry(from, &en.source)
-                } else {
-                    std::fs::create_dir_all(&discard).map_err(|e| io_at(&discard, &e))?;
-                    rename_retry(from, &discard.join(en.kind.dir()))
+                let gone = !exists(&en.source);
+                if gone && j.undo && en.source.parent().is_some_and(|p| p.is_dir()) {
+                    // The restored backup goes back where it came from.
+                    return rename_retry(from, &en.source);
                 }
+                if gone && !j.undo && self.is_swapped_in(en) {
+                    std::fs::create_dir_all(&discard).map_err(|e| io_at(&discard, &e))?;
+                    return rename_retry(from, &discard.join(en.kind.dir()));
+                }
+                let keep =
+                    work.join("backups")
+                        .join(format!("recovered-{}-{}", j.op, en.kind.dir()));
+                if let Some(p) = keep.parent() {
+                    std::fs::create_dir_all(p).map_err(|e| io_at(p, &e))?;
+                }
+                rename_retry(from, &keep)?;
+                self.log(format!(
+                    "Kept the {} folder that appeared after an interrupted update in {}",
+                    en.kind.word(),
+                    keep.display()
+                ));
+                Ok(())
             };
             if en.had_live {
                 if exists(&en.displaced) {
@@ -276,7 +302,19 @@ impl Engine {
             }
         }
         let _ = std::fs::remove_dir_all(&discard);
+        drop_expected(j);
         Ok(())
+    }
+
+    /// The live folder is exactly what the swap moved in (nothing added, removed or changed).
+    fn is_swapped_in(&self, en: &state::SwapEntry) -> bool {
+        let Some(p) = &en.expected_manifest else {
+            return false;
+        };
+        let Ok(Some(expected)) = manifest::load(p) else {
+            return false;
+        };
+        manifest::walk(&en.live, filter_of(en.kind)).is_ok_and(|m| m.same_as(&expected))
     }
 
     /// Re-reads configuration and local state (after setup changed them).
@@ -648,6 +686,7 @@ impl Engine {
         folder: &str,
         f: impl FnOnce(&mut Engine) -> Result<T>,
     ) -> Result<T> {
+        self.ensure_alive()?;
         self.begin_op();
         self.set_running(Some(what.to_string()));
         let r = f(self);
@@ -779,6 +818,11 @@ impl Engine {
             if had_live {
                 let _ = std::fs::copy(&live_manifest, &saved_manifest);
             }
+            let expected_path = state::expected_manifest_path(&self.state_dir, &folder, &op, kind);
+            let expected_manifest = manifest::walk(&staging.join(kind.dir()), filter_of(kind))
+                .ok()
+                .and_then(|m| manifest::save(&expected_path, &m).ok())
+                .map(|()| expected_path);
             entries.push(state::SwapEntry {
                 kind,
                 live,
@@ -787,6 +831,7 @@ impl Engine {
                 had_live,
                 live_manifest,
                 saved_manifest,
+                expected_manifest,
             });
         }
         let journal = state::SwapJournal {
@@ -826,6 +871,7 @@ impl Engine {
         let folder = vc.folder.clone();
         let op = journal.op.clone();
         let _ = work;
+        self.ensure_alive()?;
         state::save_swap_journal(&self.state_dir, &folder, journal)?;
         self.crash_point()?;
         for en in &journal.entries {
@@ -891,6 +937,7 @@ impl Engine {
         self.set_vstate(&folder, vs.clone())?;
         self.crash_point()?;
         state::remove_swap_journal(&self.state_dir, &folder);
+        drop_expected(journal);
         self.trim_backups(vc, &mut vs);
         let _ = self.set_vstate(&folder, vs);
         if let Some(c) = self.cache.get_mut(&folder) {
@@ -964,6 +1011,15 @@ impl Engine {
                     vs.backups.retain(|b| !(b.kind == kind && b.op == old.op));
                 }
             }
+        }
+    }
+}
+
+/// Removes the expected-content records of a finished or undone swap.
+pub(crate) fn drop_expected(j: &state::SwapJournal) {
+    for en in &j.entries {
+        if let Some(p) = &en.expected_manifest {
+            let _ = std::fs::remove_file(p);
         }
     }
 }

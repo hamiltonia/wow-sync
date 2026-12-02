@@ -29,6 +29,25 @@ pub enum Prompt {
     },
 }
 
+/// This computer's settings look lost rather than changed on purpose. Nothing is shared
+/// automatically; a person chooses `Service::apply_current` or `Service::share_settings_as_is`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingsLost {
+    /// Files this computer last synced.
+    pub was: u64,
+    /// Files in the live settings now.
+    pub now: u64,
+    /// Files in the group's current settings.
+    pub group: u64,
+}
+
+impl SettingsLost {
+    /// How many files sharing the settings as they are takes away from every computer.
+    pub fn removed(&self) -> u64 {
+        self.group.saturating_sub(self.now)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keep {
     /// Publish this computer's settings as the group's.
@@ -102,6 +121,8 @@ pub struct VariantStatus {
     /// Something needs a person before settings can be shared or applied automatically, for
     /// example a missing or emptied settings folder. Nothing is overwritten while it stands.
     pub problem: Option<String>,
+    /// Set with `problem` when the settings look lost: the two explicit ways out.
+    pub settings_lost: Option<SettingsLost>,
     /// For example "Your save of 12:03 was replaced by Laptop's save 2 minutes later."
     pub superseded: Vec<String>,
     pub warnings: Vec<String>,

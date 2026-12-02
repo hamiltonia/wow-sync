@@ -149,17 +149,16 @@ fn r13fix2_f2_save_with_a_lost_settings_folder_keeps_the_group_settings() {
     seed(&w, &a);
     a.eng.save_addons(FOLDER).unwrap();
     b.sync();
+    let before = b.current_ids();
     std::fs::remove_dir_all(b.settings()).unwrap();
     b.write_addon(&w, "Gamma", "print('gamma')");
-    let r = b.eng.save_addons(FOLDER).unwrap();
-    let l = b.listing();
-    let s = l
-        .find(Kind::Settings, r.settings_id.as_deref().unwrap())
-        .unwrap();
-    assert!(
-        s.desc.files > 0,
-        "the saved settings are the group's, not an empty folder"
-    );
+    // R13-fix3 N1: Save never shares lost settings on its own; it asks for the explicit choice.
+    assert!(matches!(
+        b.eng.save_addons(FOLDER),
+        Err(SnapError::NeedsChoice(_))
+    ));
+    assert_eq!(b.current_ids(), before, "nothing was published");
+    assert!(b.status().settings_lost.is_some());
 }
 
 #[test]
@@ -212,12 +211,26 @@ fn crash_loop(undo: bool) {
             assert_eq!(tree(&b.addons()), new.0);
         }
         b.eng.crash_at_swap_step(Some(n));
+        // The process stops at the crash point: one call, no further work.
         if undo {
             let _ = b.eng.undo_last_sync(FOLDER);
         } else {
-            b.sync();
+            b.eng.check_now();
+            b.eng.tick();
         }
         let crashed = b.eng.swap_crashed();
+        let journal_at_crash = std::fs::read(b.state_dir.join("snap-_forever_-swap.json")).ok();
+        if crashed {
+            // The crashed engine is inert: more work cannot overwrite the journal.
+            b.eng.check_now();
+            b.eng.tick();
+            let _ = b.eng.undo_last_sync(FOLDER);
+            assert_eq!(
+                std::fs::read(b.state_dir.join("snap-_forever_-swap.json")).ok(),
+                journal_at_crash,
+                "step {n}: the journal is untouched after the crash"
+            );
+        }
         let Pc {
             eng,
             inst,
@@ -236,9 +249,23 @@ fn crash_loop(undo: bool) {
             !state_dir.join("snap-_forever_-swap.json").exists(),
             "step {n}: the journal is resolved"
         );
+        assert_eq!(
+            orphan_backup_dirs(&b),
+            Vec::<String>::new(),
+            "step {n}: no backup folder is left that nothing refers to"
+        );
         if !undo {
             assert_eq!(now, new, "step {n}: the update converges");
             assert_eq!(b.status().headline, "Up to date.", "step {n}");
+        }
+        // Undo reaches the old state from whichever whole state the restart left.
+        if now == new {
+            b.eng.undo_last_sync(FOLDER).unwrap();
+            assert_eq!(
+                (tree(&b.addons()), tree(&b.settings())),
+                old,
+                "step {n}: undo reaches the old state"
+            );
         }
         if !crashed {
             break;
@@ -246,6 +273,24 @@ fn crash_loop(undo: bool) {
         crashed_runs += 1;
     }
     assert!(crashed_runs >= 5, "the swap has several crash points");
+}
+
+/// Backup folders under the variant's work dir that the saved state does not refer to.
+fn orphan_backup_dirs(b: &Pc) -> Vec<String> {
+    let bk = b.inst.variant_dir.join(".wowsync").join("backups");
+    let known =
+        std::fs::read_to_string(b.state_dir.join("snap-_forever_.json")).unwrap_or_default();
+    std::fs::read_dir(&bk)
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| {
+                    let op = n.trim_end_matches("-addons").trim_end_matches("-settings");
+                    !known.contains(op)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[test]

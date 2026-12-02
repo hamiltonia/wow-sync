@@ -671,3 +671,45 @@ id = "R13-fix2:A-03"
 tier = "offline"
 tests = ["r13fix2_a03_account_folders_mirror_as_is_including_case_and_unicode_names"]
 # <<< section: R13-fix2
+
+# >>> section: R13-fix3
+[[case]]
+id = "R13-fix3:n1-confirmed-share-of-a-large-deletion"
+tier = "offline"
+tests = [
+    "r13fix3_n1_a_confirmed_share_publishes_a_deliberate_large_deletion",
+    "r13fix3_n1_save_addons_never_shares_lost_settings_and_asks",
+    "r13fix3_n1_applying_the_groups_settings_brings_them_back",
+    "r13fix3_n1_sharing_is_refused_when_nothing_changed",
+    "model::tests::r13fix3_n1_the_share_confirmation_names_the_counts_and_history",
+]
+
+[[case]]
+id = "R13-fix3:n2-lost-settings-never-a-conflict"
+tier = "offline"
+tests = [
+    "r13fix3_n2_a_missing_settings_folder_never_becomes_a_conflict_or_an_empty_group_state",
+    "r13fix3_n2_keep_mine_refuses_lost_settings",
+]
+
+[[case]]
+id = "R13-fix3:n3-recovery-keeps-files-written-after-a-crash"
+tier = "offline"
+tests = ["r13fix3_n3_settings_written_after_a_crash_are_kept_when_recovery_rolls_back"]
+
+[[case]]
+id = "R13-fix3:n4-single-step-crash-then-restart"
+tier = "offline"
+tests = [
+    "r13fix2_f3_a_crash_at_any_step_of_an_apply_leaves_folders_whole",
+    "r13fix2_f3_a_crash_at_any_step_of_an_undo_leaves_folders_whole",
+]
+
+[[case]]
+id = "R13-fix3:n5-stuck-conflict-and-honest-headline"
+tier = "offline"
+tests = [
+    "r13fix3_n5_a_conflict_with_no_current_settings_is_cleared_not_stuck",
+    "r13fix3_n5_a_refused_save_never_reads_up_to_date",
+]
+# <<< section: R13-fix3

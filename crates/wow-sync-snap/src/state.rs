@@ -154,6 +154,14 @@ pub fn backup_manifest_path(state_dir: &Path, folder: &str, op: &str, kind: Kind
     ))
 }
 
+pub fn expected_manifest_path(state_dir: &Path, folder: &str, op: &str, kind: Kind) -> PathBuf {
+    state_dir.join(format!(
+        "snap-{}-exp-{op}-{}.manifest",
+        file_safe(folder),
+        kind.dir()
+    ))
+}
+
 pub fn file_safe(s: &str) -> String {
     s.chars()
         .map(|c| {
@@ -179,6 +187,10 @@ pub struct SwapEntry {
     /// Where the base manifest was before the swap, and the copy kept of it.
     pub live_manifest: PathBuf,
     pub saved_manifest: PathBuf,
+    /// An apply: what the new live folder looks like once swapped in, so recovery can tell it
+    /// from a folder somebody created or changed after a crash.
+    #[serde(default)]
+    pub expected_manifest: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

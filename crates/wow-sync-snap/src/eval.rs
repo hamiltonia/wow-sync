@@ -4,7 +4,7 @@
 
 use crate::desc::{parse_id, Kind};
 use crate::engine::{info_of, Engine, RETRY_AFTER_MS};
-use crate::error::Result;
+use crate::error::{Result, SnapError};
 use crate::state::VariantConfig;
 use crate::status::*;
 use crate::store::{Listed, Listing, INFLIGHT_MS};
@@ -84,6 +84,14 @@ fn pair(l: &Listing) -> (Option<Listed>, Option<Listed>) {
     (a.cloned(), s.cloned())
 }
 
+/// The problem line for lost settings; names both ways out.
+pub fn lost_text(l: &SettingsLost) -> String {
+    format!(
+        "Your settings folder is missing or nearly empty ({} files here, it had {}), so it was not shared. Apply the group's settings to bring yours back, or share this computer's settings as they are to remove those files for every computer.",
+        l.now, l.was
+    )
+}
+
 impl Engine {
     /// Makes the next `tick` look at everything and try again after a failure.
     pub fn check_now(&mut self) {
@@ -105,6 +113,9 @@ impl Engine {
 
     /// One evaluation of every game version.
     pub fn tick(&mut self) {
+        if self.crashed {
+            return;
+        }
         let Some(cfg) = &self.cfg else { return };
         let vcs = cfg.variants.clone();
         self.refresh_removed();
@@ -136,13 +147,14 @@ impl Engine {
         self.vm(folder).problem = Some(why.to_string());
     }
 
-    /// Why the live settings look lost rather than changed on purpose: the folder is gone, or
-    /// empty, or holds under half of what this computer last synced from a sizeable set.
+    /// Whether the live settings look lost rather than changed on purpose: the folder is gone,
+    /// or empty, or holds under half of what this computer last synced from a sizeable set.
     pub(crate) fn settings_lost(
         &self,
         vc: &VariantConfig,
+        l: &Listing,
         now_m: &crate::manifest::Manifest,
-    ) -> Option<String> {
+    ) -> Option<SettingsLost> {
         let vs = self.vstate(&vc.folder);
         vs.settings_base.as_ref()?;
         let base = crate::manifest::load(&crate::state::manifest_path(
@@ -155,11 +167,23 @@ impl Engine {
         let (was, is) = (base.files(), now_m.files());
         let gone = !vc.settings_dir().is_dir();
         if was > 0 && (gone || is == 0 || (was >= 10 && is * 2 < was)) {
-            Some(format!(
-                "Your settings folder is missing or nearly empty ({is} files, it had {was}), so it was not shared. Use \"Apply the group's state\" to bring your settings back."
-            ))
+            let group = pair(l).1.map_or(was, |s| s.desc.files);
+            Some(SettingsLost {
+                was,
+                now: is,
+                group,
+            })
         } else {
             None
+        }
+    }
+
+    /// Shows the lost-settings problem with its two explicit ways out.
+    pub(crate) fn report_settings_lost(&mut self, folder: &str, lost: SettingsLost) {
+        let v = self.vm(folder);
+        v.settings_lost = Some(lost);
+        if v.problem.is_none() {
+            v.problem = Some(lost_text(&lost));
         }
     }
 
@@ -381,6 +405,11 @@ impl Engine {
             }
             if s_changed && vs.settings_base.is_some() {
                 let m = self.walk(vc, Kind::Settings)?;
+                if self.settings_lost(vc, l, &m).is_some() {
+                    // Lost settings are never kept aside as a competing choice; the problem
+                    // offers the two explicit ways out.
+                    return Ok(());
+                }
                 self.operation("Keeping this computer's settings aside", &folder, |e| {
                     e.record_settings_conflict(vc, l, a, s, &m)
                 })?;
@@ -439,11 +468,25 @@ impl Engine {
     /// were made with. Settings that look lost rather than changed are not shared (F2), and
     /// settings are never linked to add-ons this computer is not running (F4).
     fn publish_settings(&mut self, vc: &VariantConfig, l: &Listing, a: &Listed) -> Result<()> {
+        self.publish_settings_with(vc, l, a, false)
+    }
+
+    /// `force` shares the settings even when they look lost (the person confirmed), and says
+    /// why instead of staying quiet when they cannot be shared.
+    pub(crate) fn publish_settings_with(
+        &mut self,
+        vc: &VariantConfig,
+        l: &Listing,
+        a: &Listed,
+        force: bool,
+    ) -> Result<()> {
         let folder = vc.folder.clone();
         let m = self.walk(vc, Kind::Settings)?;
-        if let Some(why) = self.settings_lost(vc, &m) {
-            self.vm_problem(&folder, &why);
-            return Ok(());
+        if !force {
+            if let Some(lost) = self.settings_lost(vc, l, &m) {
+                self.report_settings_lost(&folder, lost);
+                return Ok(());
+            }
         }
         let vs = self.vstate(&folder);
         let mut link = a.desc.id.clone();
@@ -463,16 +506,23 @@ impl Engine {
             match (a_changed, held) {
                 (false, Some(h)) => link = h.desc.id.clone(),
                 (false, None) => {
-                    self.vm_problem(
-                        &folder,
-                        "Your settings changed, but the add-ons they go with are no longer kept, so they were not shared.",
-                    );
+                    let why = "Your settings changed, but the add-ons they go with are no longer kept, so they were not shared.";
+                    if force {
+                        return Err(SnapError::Refused(why.into()));
+                    }
+                    self.vm_problem(&folder, why);
                     return Ok(());
+                }
+                _ if force => {
+                    return Err(SnapError::NeedsChoice(
+                        "The add-ons here differ from the group's and are not saved. Save or discard them first."
+                            .into(),
+                    ))
                 }
                 _ => return Ok(()),
             }
         }
-        self.operation("Sharing settings", &folder, |e| {
+        let body = |e: &mut Engine| -> Result<()> {
             let parent = e.vstate(&vc.folder).settings_base.map(|b| b.id);
             let d = e.publish_new(
                 vc,
@@ -502,7 +552,12 @@ impl Engine {
             ));
             e.prune(vc);
             Ok(())
-        })
+        };
+        if force {
+            body(self)
+        } else {
+            self.operation("Sharing settings", &folder, body)
+        }
     }
 
     fn finish_view(
@@ -604,7 +659,21 @@ impl Engine {
         }
         let v = self.vm(&folder);
         v.computers = rows;
-        let _ = wow_closed;
+        if s_changed && vs.settings_base.is_some() && wow_closed {
+            if let Ok(m) = self.walk(vc, Kind::Settings) {
+                if let Some(lost) = self.settings_lost(vc, l, &m) {
+                    self.report_settings_lost(&folder, lost);
+                }
+            }
+        }
+        let kept = recovered_folders(vc);
+        if !kept.is_empty() {
+            let v = self.vm(&folder);
+            v.warnings.push(format!(
+                "Files that appeared after an interrupted update were kept in {}. Delete them when you no longer need them.",
+                kept.join(", ")
+            ));
+        }
         if let (Some(conf), Some(s)) = (&vs.conflict, &cur_s) {
             if conf.theirs == s.desc.id {
                 let (conf_mine, s) = (conf.mine.clone(), s.clone());
@@ -715,6 +784,20 @@ impl Engine {
             *cur = snap;
         }
     }
+}
+
+/// Local backup folders that hold files found after an interrupted update (N3).
+fn recovered_folders(vc: &VariantConfig) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(vc.work_dir().join("backups")) else {
+        return Vec::new();
+    };
+    let mut v: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("recovered-"))
+        .map(|e| e.path().display().to_string())
+        .collect();
+    v.sort();
+    v
 }
 
 fn headline_of(v: &VariantStatus) -> String {
